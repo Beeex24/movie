@@ -1,0 +1,2 @@
+// Windows resources of Destiny.exe: the application icon (Explorer, taskbar).
+IDI_ICON1 ICON "destiny.ico"

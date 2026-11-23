@@ -1,0 +1,192 @@
+#include "destiny/model/Project.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace destiny::model {
+
+TrackKind trackKindFor(ClipKind kind) noexcept
+{
+    return kind == ClipKind::Audio ? TrackKind::Audio : TrackKind::Video;
+}
+
+bool hasSourceLength(ClipKind kind) noexcept
+{
+    return kind == ClipKind::Video || kind == ClipKind::Audio;
+}
+
+const Track* Timeline::findTrack(const TrackId& id) const
+{
+    for (const auto& t : tracks) {
+        if (t.id == id) {
+            return &t;
+        }
+    }
+    return nullptr;
+}
+
+Track* Timeline::findTrack(const TrackId& id)
+{
+    return const_cast<Track*>(std::as_const(*this).findTrack(id));
+}
+
+std::optional<std::size_t> Timeline::trackIndex(const TrackId& id) const
+{
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        if (tracks[i].id == id) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<ClipLocation> Timeline::locate(const ClipId& id) const
+{
+    for (std::size_t t = 0; t < tracks.size(); ++t) {
+        const auto& clips = tracks[t].clips;
+        for (std::size_t c = 0; c < clips.size(); ++c) {
+            if (clips[c].id == id) {
+                return ClipLocation{t, c};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+const Clip* Timeline::findClip(const ClipId& id) const
+{
+    const auto loc = locate(id);
+    return loc ? &tracks[loc->track].clips[loc->index] : nullptr;
+}
+
+std::int64_t Timeline::endFrame() const
+{
+    std::int64_t end = 0;
+    for (const auto& t : tracks) {
+        if (!t.clips.empty()) {
+            end = std::max(end, t.clips.back().end());
+        }
+    }
+    return end;
+}
+
+std::size_t Timeline::clipCount() const
+{
+    std::size_t n = 0;
+    for (const auto& t : tracks) {
+        n += t.clips.size();
+    }
+    return n;
+}
+
+std::string defaultTrackName(TrackKind kind, int number)
+{
+    return (kind == TrackKind::Video ? std::string("映像 ") : std::string("音声 ")) + std::to_string(number);
+}
+
+Track makeTrack(TrackKind kind, std::string name)
+{
+    Track t;
+    t.id = Uuid::generate();
+    t.kind = kind;
+    t.name = std::move(name);
+    return t;
+}
+
+Timeline defaultTimeline()
+{
+    Timeline tl;
+    for (int i = 1; i <= 2; ++i) {
+        tl.tracks.push_back(makeTrack(TrackKind::Video, defaultTrackName(TrackKind::Video, i)));
+    }
+    for (int i = 1; i <= 2; ++i) {
+        tl.tracks.push_back(makeTrack(TrackKind::Audio, defaultTrackName(TrackKind::Audio, i)));
+    }
+    return tl;
+}
+
+Project::Project()
+{
+    reset();
+}
+
+Scene* Project::findScene(const SceneId& id)
+{
+    for (auto& s : m_scenes) {
+        if (s.id == id) {
+            return &s;
+        }
+    }
+    return nullptr;
+}
+
+void Project::reset()
+{
+    settings = RenderSettings{};
+    m_assets.restore({});
+    m_scenes.clear();
+    m_scenes.push_back(Scene{Uuid::generate(), "メイン", defaultTimeline()});
+}
+
+void Project::assign(ProjectData data)
+{
+    settings = data.settings;
+    m_assets.restore(std::move(data.assets));
+    m_scenes = std::move(data.scenes);
+    if (m_scenes.empty()) {
+        m_scenes.push_back(Scene{Uuid::generate(), "メイン", defaultTimeline()});
+    }
+}
+
+bool isAssetUsed(const Project& project, const AssetId& id)
+{
+    for (const auto& scene : project.scenes()) {
+        for (const auto& track : scene.timeline.tracks) {
+            for (const auto& clip : track.clips) {
+                if (clip.asset && *clip.asset == id) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+const char* toString(TrackKind kind) noexcept
+{
+    return kind == TrackKind::Video ? "video" : "audio";
+}
+
+const char* toString(ClipKind kind) noexcept
+{
+    switch (kind) {
+    case ClipKind::Video: return "video";
+    case ClipKind::Audio: return "audio";
+    case ClipKind::Image: return "image";
+    case ClipKind::Text: return "text";
+    }
+    return "video";
+}
+
+std::optional<TrackKind> trackKindFromString(std::string_view s) noexcept
+{
+    if (s == "video") {
+        return TrackKind::Video;
+    }
+    if (s == "audio") {
+        return TrackKind::Audio;
+    }
+    return std::nullopt;
+}
+
+std::optional<ClipKind> clipKindFromString(std::string_view s) noexcept
+{
+    for (auto k : {ClipKind::Video, ClipKind::Audio, ClipKind::Image, ClipKind::Text}) {
+        if (s == toString(k)) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace destiny::model

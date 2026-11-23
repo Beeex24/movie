@@ -1,0 +1,210 @@
+#pragma once
+
+#include "destiny/core/FrameRate.h"
+#include "destiny/core/Time.h"
+#include "destiny/core/Uuid.h"
+#include "destiny/model/Effect.h"
+#include "destiny/model/MediaLibrary.h"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace destiny::model {
+
+using ClipId = Uuid;
+using TrackId = Uuid;
+using SceneId = Uuid;
+using LinkId = Uuid;
+
+/// Tracks are AviUtl-style layers. A Video track holds any visual object
+/// (video, image, text); an Audio track holds audio objects.
+enum class TrackKind { Video, Audio };
+
+enum class ClipKind { Video, Audio, Image, Text };
+
+[[nodiscard]] TrackKind trackKindFor(ClipKind kind) noexcept;
+/// Media whose length is limited by the source file (video/audio).
+[[nodiscard]] bool hasSourceLength(ClipKind kind) noexcept;
+
+/// Placement of a visual object. AviUtl-style coordinates:
+/// (x, y) is the object's centre relative to the canvas centre, in project
+/// pixels (y grows downwards). Scale 1.0 = the object fitted into the canvas
+/// keeping its aspect ratio (text: its natural size). Rotation in degrees,
+/// clockwise. These become animatable values in Phase 8 (keyframes).
+struct Transform {
+    double x = 0.0;
+    double y = 0.0;
+    double scaleX = 1.0;
+    double scaleY = 1.0;
+    double rotation = 0.0;
+    double opacity = 1.0; ///< 0..1
+
+    friend bool operator==(const Transform&, const Transform&) = default;
+};
+
+/// Linear fades in whole frames (opacity for visuals, volume for audio).
+struct Fade {
+    std::int64_t inFrames = 0;
+    std::int64_t outFrames = 0;
+    friend bool operator==(const Fade&, const Fade&) = default;
+};
+
+enum class TextAlign { Left, Center, Right };
+
+/// Colours are 0xAARRGGBB.
+struct TextStyle {
+    std::string fontFamily = "Yu Gothic UI";
+    double fontSize = 72.0; ///< project pixels
+    bool bold = true;
+    bool italic = false;
+    std::uint32_t color = 0xFFFFFFFF;
+    TextAlign align = TextAlign::Center;
+    double lineSpacing = 1.2;   ///< multiple of the font's line height
+    double letterSpacing = 0.0; ///< extra project pixels between characters
+    bool outline = true;
+    std::uint32_t outlineColor = 0xFF000000;
+    double outlineWidth = 6.0;
+    bool shadow = false;
+    std::uint32_t shadowColor = 0xA0000000;
+    double shadowOffsetX = 4.0;
+    double shadowOffsetY = 4.0;
+    double shadowBlur = 6.0;
+    bool background = false;
+    std::uint32_t backgroundColor = 0x99000000;
+    double backgroundPadding = 16.0;
+
+    friend bool operator==(const TextStyle&, const TextStyle&) = default;
+};
+
+/// One object on the timeline.
+///
+/// Timeline position and length are integer frames of the project frame
+/// rate (RenderSettings::frameRate). The position inside the source file is
+/// kept separately in exact engine time (sourceIn), so "edit time" and
+/// "source time" are never confused.
+struct Clip {
+    ClipId id;
+    ClipKind kind = ClipKind::Video;
+    std::string name;
+    std::optional<AssetId> asset; ///< none for text
+    std::int64_t start = 0;       ///< timeline frame of the first frame
+    std::int64_t duration = 1;    ///< in frames, >= 1
+    Time sourceIn;                ///< source time shown at `start`
+    std::optional<LinkId> link;   ///< clips sharing a link move/trim/split together (video + its audio)
+    bool enabled = true;
+    std::string text;             ///< text objects
+    TextStyle textStyle;          ///< text objects
+    Transform transform;          ///< visual objects
+    Fade fade;
+    double volume = 1.0;          ///< audio objects, linear gain 0..4 (used from Phase 6)
+    std::vector<Effect> effects;  ///< processed first to last, after the object is drawn at its size
+    /// Keyframed values by path ("transform.x", "volume", ...; see Animate.h).
+    /// While a value has keyframes they replace the plain field above.
+    std::map<std::string, Animation> animations;
+
+    [[nodiscard]] std::int64_t end() const noexcept { return start + duration; } ///< exclusive
+    friend bool operator==(const Clip&, const Clip&) = default;
+};
+
+struct Track {
+    TrackId id;
+    TrackKind kind = TrackKind::Video;
+    std::string name;
+    bool locked = false;  ///< no edits to its clips
+    bool visible = true;  ///< video: rendered or not
+    bool muted = false;   ///< audio: heard or not
+    double volume = 1.0;  ///< audio: linear gain 0..4, multiplied with each clip's volume
+    std::vector<Clip> clips; ///< sorted by start, never overlapping
+
+    friend bool operator==(const Track&, const Track&) = default;
+};
+
+struct ClipLocation {
+    std::size_t track = 0;
+    std::size_t index = 0;
+};
+
+/// Tracks are listed top to bottom as shown in the UI. For compositing,
+/// a video track further down the list is drawn on top (AviUtl layer order).
+struct Timeline {
+    std::vector<Track> tracks;
+
+    [[nodiscard]] const Track* findTrack(const TrackId& id) const;
+    [[nodiscard]] Track* findTrack(const TrackId& id);
+    [[nodiscard]] std::optional<std::size_t> trackIndex(const TrackId& id) const;
+    [[nodiscard]] std::optional<ClipLocation> locate(const ClipId& id) const;
+    [[nodiscard]] const Clip* findClip(const ClipId& id) const;
+    /// Exclusive end frame of the last clip (0 when empty).
+    [[nodiscard]] std::int64_t endFrame() const;
+    [[nodiscard]] std::size_t clipCount() const;
+
+    friend bool operator==(const Timeline&, const Timeline&) = default;
+};
+
+struct RenderSettings {
+    int width = 1920;
+    int height = 1080;
+    FrameRate frameRate = FrameRate::fps30();
+    int sampleRate = 48000;
+
+    friend bool operator==(const RenderSettings&, const RenderSettings&) = default;
+};
+
+struct Scene {
+    SceneId id;
+    std::string name;
+    Timeline timeline;
+};
+
+/// Everything a project file contains, as plain copyable data.
+struct ProjectData {
+    RenderSettings settings;
+    std::vector<MediaAsset> assets;
+    std::vector<Scene> scenes; ///< at least one; scenes[0] is the main scene
+};
+
+/// The document being edited. Owns the media library and the scenes.
+class Project {
+public:
+    Project();
+    Project(const Project&) = delete;
+    Project& operator=(const Project&) = delete;
+
+    RenderSettings settings;
+
+    [[nodiscard]] MediaLibrary& assets() noexcept { return m_assets; }
+    [[nodiscard]] const MediaLibrary& assets() const noexcept { return m_assets; }
+    [[nodiscard]] Scene& mainScene() noexcept { return m_scenes.front(); }
+    [[nodiscard]] const Scene& mainScene() const noexcept { return m_scenes.front(); }
+    [[nodiscard]] const std::vector<Scene>& scenes() const noexcept { return m_scenes; }
+    [[nodiscard]] Scene* findScene(const SceneId& id);
+
+    /// Empty project: default settings, no assets, one scene with default tracks.
+    void reset();
+    /// Replaces the whole content (used when opening a file).
+    void assign(ProjectData data);
+
+private:
+    MediaLibrary m_assets;
+    std::vector<Scene> m_scenes;
+};
+
+/// New empty track with a fresh id.
+[[nodiscard]] Track makeTrack(TrackKind kind, std::string name);
+
+/// Two video and two audio tracks named like "映像 1" / "音声 1".
+[[nodiscard]] Timeline defaultTimeline();
+[[nodiscard]] std::string defaultTrackName(TrackKind kind, int number);
+
+/// True if any clip in any scene references the asset.
+[[nodiscard]] bool isAssetUsed(const Project& project, const AssetId& id);
+
+[[nodiscard]] const char* toString(TrackKind kind) noexcept;
+[[nodiscard]] const char* toString(ClipKind kind) noexcept;
+[[nodiscard]] std::optional<TrackKind> trackKindFromString(std::string_view s) noexcept;
+[[nodiscard]] std::optional<ClipKind> clipKindFromString(std::string_view s) noexcept;
+
+} // namespace destiny::model

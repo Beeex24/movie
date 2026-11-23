@@ -1,0 +1,81 @@
+# Windows build + test. This is the authoritative check that the project
+# builds and starts on Windows (MSVC + Qt 6.8 LTS + LGPL FFmpeg shared build).
+name: windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      QT_VERSION: "6.8.3"
+      # LGPL shared build from https://github.com/BtbN/FFmpeg-Builds ("latest" keeps
+      # only the newest release branches; 7.1 was dropped in 2026, so 8.1 is used).
+      FFMPEG_PKG: "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Download FFmpeg (LGPL, shared)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$env:FFMPEG_PKG.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath third_party
+          Rename-Item "third_party/$env:FFMPEG_PKG" ffmpeg
+          "FFMPEG_ROOT=$pwd\third_party\ffmpeg" | Out-File -Append $env:GITHUB_ENV
+          "QT_ROOT=$env:QT_ROOT_DIR" | Out-File -Append $env:GITHUB_ENV
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: "Configure (distribution build, refuses a non-LGPL FFmpeg)"
+        run: cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
+
+      - name: Build
+        run: cmake --build --preset windows-msvc-release
+
+      - name: Test
+        run: ctest --test-dir build/windows-msvc-release --output-on-failure
+
+      - name: Package (windeployqt via CMake install)
+        run: cmake --install build/windows-msvc-release --prefix dist/Destiny
+
+      - name: License texts (Qt LGPL-3.0 refers to GPL-3.0; FFmpeg LGPL-2.1)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Destiny/licenses | Out-Null
+          foreach ($name in "lgpl-3.0", "gpl-3.0", "lgpl-2.1") {
+            Invoke-WebRequest "https://www.gnu.org/licenses/$name.txt" -OutFile "dist/Destiny/licenses/$name.txt"
+          }
+
+      - name: Smoke test of the packaged app
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Destiny/Destiny.exe -ArgumentList "--smoke-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
+
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\Destiny.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Destiny-windows-x64
+          path: dist/Destiny
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Destiny-windows-installer
+          path: dist/installer/*.exe

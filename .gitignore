@@ -1,0 +1,9 @@
+/build/
+/out/
+/.vs/
+/.vscode/
+/.idea/
+CMakeUserPresets.json
+*.user
+/third_party/ffmpeg/
+/third_party/qt/

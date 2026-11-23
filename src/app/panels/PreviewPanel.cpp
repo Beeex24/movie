@@ -1,0 +1,118 @@
+#include "PreviewPanel.h"
+
+#include "AppSession.h"
+#include "actions/ActionManager.h"
+#include "actions/AppActions.h"
+#include "playback/PlaybackController.h"
+#include "preview/PreviewInteraction.h"
+#include "preview/PreviewPresenter.h"
+#include "preview/PreviewView.h"
+#include "timeline/TimelineController.h"
+
+#include "destiny/core/Timecode.h"
+
+#include <QComboBox>
+#include <QElapsedTimer>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace destiny::ui {
+
+PreviewPanel::PreviewPanel(ActionManager& actions, AppSession& session, QWidget* parent) : QWidget(parent)
+{
+    setObjectName(QStringLiteral("PanelBody"));
+    setAttribute(Qt::WA_StyledBackground, true);
+
+    m_presenter = new PreviewPresenter(session, this);
+    m_view = createPreviewView(this);
+    m_view->setCanvasSize(m_presenter->canvasSize());
+    new PreviewInteraction(session, *m_presenter, *m_view); // owned by the view widget
+    connect(m_presenter, &PreviewPresenter::frameShown, this, [this](const QImage& image) { m_view->setFrame(image); });
+    connect(&session, &AppSession::settingsChanged, this, [this] { m_view->setCanvasSize(m_presenter->canvasSize()); });
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(m_view->widget(), 1);
+
+    auto* bar = new QWidget(this);
+    bar->setObjectName(QStringLiteral("TransportBar"));
+    bar->setAttribute(Qt::WA_StyledBackground, true);
+    auto* row = new QHBoxLayout(bar);
+    row->setContentsMargins(10, 4, 10, 8);
+    row->setSpacing(4);
+
+    auto* timecode = new QLabel(bar);
+    timecode->setObjectName(QStringLiteral("TimecodeLabel"));
+    timecode->setToolTip(tr("現在位置（時:分:秒:フレーム）"));
+    auto updateTimecode = [timecode, &session] {
+        const auto t = frameToTime(session.timelineController().playhead(), session.frameRate());
+        timecode->setText(QString::fromStdString(t ? formatTimecode(*t, session.frameRate()) : std::string()));
+    };
+    updateTimecode();
+    connect(&session.timelineController(), &TimelineController::playheadChanged, timecode, updateTimecode);
+    connect(&session, &AppSession::settingsChanged, timecode, updateTimecode);
+    row->addWidget(timecode);
+    row->addStretch(1);
+
+    using namespace action_ids;
+    for (const QString& id : {PlaybackPrevFrame, PlaybackPlayPause, PlaybackNextFrame, PlaybackStop}) {
+        auto* button = new QToolButton(bar);
+        button->setDefaultAction(actions.get(id));
+        button->setAutoRaise(true);
+        button->setIconSize(id == PlaybackPlayPause ? QSize(22, 22) : QSize(18, 18));
+        row->addWidget(button);
+    }
+    row->addStretch(1);
+
+    // Render time while paused, displayed frames per second while playing.
+    m_stats = new QLabel(bar);
+    m_stats->setProperty("role", QStringLiteral("muted"));
+    m_stats->setMinimumWidth(84);
+    m_stats->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_stats->setToolTip(tr("プレビューの描画時間 / 再生中の表示フレームレート"));
+    row->addWidget(m_stats);
+    auto* fpsClock = new QElapsedTimer;
+    auto* fpsFrames = new int(0);
+    connect(this, &QObject::destroyed, this, [fpsClock, fpsFrames] {
+        delete fpsClock;
+        delete fpsFrames;
+    });
+    connect(m_presenter, &PreviewPresenter::renderTimeChanged, this, [this, &session, fpsClock, fpsFrames](double ms) {
+        if (!session.playback().isPlaying()) {
+            m_stats->setText(tr("%1 ms").arg(ms, 0, 'f', 1));
+            return;
+        }
+        if (!fpsClock->isValid()) {
+            fpsClock->start();
+            *fpsFrames = 0;
+        }
+        ++*fpsFrames;
+        if (fpsClock->elapsed() >= 500) {
+            m_stats->setText(tr("%1 fps").arg(*fpsFrames * 1000.0 / static_cast<double>(fpsClock->elapsed()), 0, 'f', 1));
+            fpsClock->restart();
+            *fpsFrames = 0;
+        }
+    });
+    connect(&session.playback(), &PlaybackController::playingChanged, this, [fpsClock](bool) { fpsClock->invalidate(); });
+
+    m_quality = new QComboBox(bar);
+    m_quality->addItem(tr("フル"), 1);
+    m_quality->addItem(tr("1/2"), 2);
+    m_quality->addItem(tr("1/4"), 4);
+    m_quality->setCurrentIndex(1);
+    m_quality->setToolTip(tr("プレビュー解像度（下げると再生が軽くなります。書き出しには影響しません）"));
+    connect(m_quality, &QComboBox::currentIndexChanged, this, [this] {
+        m_presenter->setScaleDivisor(m_quality->currentData().toInt());
+        m_view->setCanvasSize(m_presenter->canvasSize());
+    });
+    row->addWidget(m_quality);
+
+    layout->addWidget(bar);
+}
+
+PreviewPanel::~PreviewPanel() = default;
+
+} // namespace destiny::ui

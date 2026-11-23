@@ -1,0 +1,124 @@
+# miniaudio implementation: third-party code, compiled without our warning set.
+add_library(destiny_miniaudio STATIC audio/MiniaudioImpl.cpp)
+target_include_directories(destiny_miniaudio SYSTEM PUBLIC "${DESTINY_MINIAUDIO_DIR}")
+target_compile_definitions(destiny_miniaudio PUBLIC MA_NO_DECODING MA_NO_ENCODING MA_NO_GENERATION
+    MA_NO_RESOURCE_MANAGER MA_NO_NODE_GRAPH MA_NO_ENGINE)
+set_target_properties(destiny_miniaudio PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+find_package(Threads REQUIRED)
+target_link_libraries(destiny_miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+if(NOT WIN32)
+    target_link_libraries(destiny_miniaudio PUBLIC m)
+endif()
+if(MSVC)
+    target_compile_options(destiny_miniaudio PRIVATE /W0)
+else()
+    target_compile_options(destiny_miniaudio PRIVATE -w)
+endif()
+
+# destiny_ui: all Qt Widgets code, as a library so it can be unit tested.
+add_library(destiny_ui STATIC
+    AppSession.cpp            AppSession.h
+    MainWindow.cpp            MainWindow.h
+    ProjectSettingsDialog.cpp ProjectSettingsDialog.h
+    actions/ActionManager.cpp actions/ActionManager.h
+    actions/AppActions.cpp    actions/AppActions.h
+    actions/EditBindings.cpp  actions/EditBindings.h
+    audio/AudioEngine.cpp     audio/AudioEngine.h
+    panels/DockLayout.cpp     panels/DockLayout.h
+    panels/DockTitleBar.cpp   panels/DockTitleBar.h
+    media/MediaFormatting.cpp media/MediaFormatting.h
+    media/MediaImportController.cpp media/MediaImportController.h
+    media/MediaItemDelegate.cpp media/MediaItemDelegate.h
+    media/MediaLibraryModel.cpp media/MediaLibraryModel.h
+    media/Paths.h
+    media/ThumbnailCache.cpp  media/ThumbnailCache.h
+    media/WaveformCache.cpp   media/WaveformCache.h
+    panels/EmptyState.cpp     panels/EmptyState.h
+    panels/MediaPanel.cpp     panels/MediaPanel.h
+    panels/PanelHeader.cpp    panels/PanelHeader.h
+    panels/PanelRegistry.cpp  panels/PanelRegistry.h
+    panels/PreviewPanel.cpp   panels/PreviewPanel.h
+    playback/PlaybackController.cpp playback/PlaybackController.h
+    preview/LayerRasterizer.cpp preview/LayerRasterizer.h
+    export/ExportDialog.cpp export/ExportDialog.h
+    settings/Preferences.cpp settings/Preferences.h
+    support/Log.cpp support/Log.h
+    settings/PreferencesDialog.cpp settings/PreferencesDialog.h
+    project/Autosave.cpp project/Autosave.h
+    export/Exporter.cpp export/Exporter.h
+    preview/FrameRenderer.cpp preview/FrameRenderer.h
+    preview/PreviewInteraction.cpp preview/PreviewInteraction.h
+    effects/EffectsPanel.cpp
+    effects/EffectsPanel.h
+    properties/PropertiesPanel.cpp properties/PropertiesPanel.h
+    properties/PropertyWidgets.cpp properties/PropertyWidgets.h
+    keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
+    preview/PreviewPresenter.cpp preview/PreviewPresenter.h
+    preview/PreviewRenderer.cpp preview/PreviewRenderer.h
+    preview/PreviewView.cpp   preview/PreviewView.h
+    timeline/TimelineCanvas.cpp timeline/TimelineCanvas.h
+    timeline/TimelineController.cpp timeline/TimelineController.h
+    timeline/TimelineGeometry.cpp timeline/TimelineGeometry.h
+    timeline/TimelinePanel.cpp timeline/TimelinePanel.h
+    theme/Icons.cpp           theme/Icons.h
+    theme/Theme.cpp           theme/Theme.h
+)
+add_library(Destiny::ui ALIAS destiny_ui)
+target_include_directories(destiny_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(destiny_ui PUBLIC DESTINY_VERSION_STRING="${PROJECT_VERSION}")
+target_link_libraries(destiny_ui PUBLIC Destiny::core Destiny::model Destiny::media Destiny::render Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
+    PRIVATE destiny_miniaudio)
+if(WIN32)
+    target_link_libraries(destiny_ui PRIVATE ole32) # CoInitializeEx for the export thread (Media Foundation)
+endif()
+destiny_set_warnings(destiny_ui)
+
+# The executable is only main().
+qt_add_executable(destiny main.cpp)
+if(WIN32)
+    target_sources(destiny PRIVATE "${PROJECT_SOURCE_DIR}/resources/destiny.rc")
+endif()
+qt_add_resources(destiny "app_icon"
+    PREFIX "/"
+    BASE "${PROJECT_SOURCE_DIR}/resources"
+    FILES "${PROJECT_SOURCE_DIR}/resources/destiny-256.png")
+set_target_properties(destiny PROPERTIES
+    OUTPUT_NAME "Destiny"
+    WIN32_EXECUTABLE ON
+)
+target_link_libraries(destiny PRIVATE Destiny::ui)
+destiny_set_warnings(destiny)
+if(DESTINY_DISTRIBUTION)
+    target_compile_definitions(destiny PRIVATE DESTINY_DISTRIBUTION_BUILD)
+endif()
+
+# --- Windows: make the build tree runnable -----------------------------------
+if(WIN32 AND FFmpeg_RUNTIME_DIR)
+    file(GLOB _ffmpeg_dlls "${FFmpeg_RUNTIME_DIR}/*.dll")
+    if(_ffmpeg_dlls)
+        add_custom_command(TARGET destiny POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ffmpeg_dlls} $<TARGET_FILE_DIR:destiny>
+            COMMENT "Copying FFmpeg DLLs next to Destiny.exe")
+    endif()
+endif()
+
+# --- Install / deploy ----------------------------------------------------------
+install(TARGETS destiny RUNTIME DESTINATION .)
+if(WIN32)
+    qt_generate_deploy_app_script(TARGET destiny
+        OUTPUT_SCRIPT _destiny_deploy_script
+        NO_UNSUPPORTED_PLATFORM_ERROR)
+    install(SCRIPT ${_destiny_deploy_script})
+    if(FFmpeg_RUNTIME_DIR)
+        install(DIRECTORY "${FFmpeg_RUNTIME_DIR}/" DESTINATION . FILES_MATCHING PATTERN "*.dll")
+        # FFmpeg's own license text from the build package (BtbN: LICENSE.txt next to bin/).
+        get_filename_component(_ffmpeg_root "${FFmpeg_RUNTIME_DIR}" DIRECTORY)
+        install(FILES "${_ffmpeg_root}/LICENSE.txt" DESTINATION licenses RENAME FFmpeg-LICENSE.txt OPTIONAL)
+    endif()
+endif()
+# License notices travel with the program (LGPL / MIT conditions).
+install(FILES
+    "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+    "${PROJECT_SOURCE_DIR}/LICENSES.md"
+    DESTINATION licenses)
+target_compile_definitions(destiny_ui PRIVATE DESTINY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

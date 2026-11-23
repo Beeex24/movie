@@ -1,0 +1,942 @@
+#include "destiny/model/TimelineEdit.h"
+
+#include "destiny/model/Animate.h"
+
+#include "destiny/core/MulDiv.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+namespace destiny::model {
+
+namespace {
+
+using IdSet = std::unordered_set<ClipId>;
+
+IdSet toSet(const std::vector<ClipId>& ids)
+{
+    return IdSet(ids.begin(), ids.end());
+}
+
+void sortClips(Track& t)
+{
+    std::sort(t.clips.begin(), t.clips.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
+}
+
+/// First problem on a single track, or empty.
+std::string checkTrack(const Track& t)
+{
+    for (std::size_t i = 0; i < t.clips.size(); ++i) {
+        const Clip& c = t.clips[i];
+        if (c.start < 0) {
+            return "クリップを 0 フレームより前に置くことはできません";
+        }
+        if (c.duration < 1) {
+            return "クリップの長さは 1 フレーム以上必要です";
+        }
+        if (c.fade.inFrames < 0 || c.fade.outFrames < 0 || c.fade.inFrames + c.fade.outFrames > c.duration) {
+            return "フェードの長さが不正です";
+        }
+        if (trackKindFor(c.kind) != t.kind) {
+            return "このトラックには配置できない種類のクリップです";
+        }
+        if (i > 0 && t.clips[i - 1].end() > c.start) {
+            return "「" + t.name + "」で他のクリップと重なります";
+        }
+    }
+    return {};
+}
+
+EditResult checkTracks(const Timeline& tl, const std::set<std::size_t>& touched)
+{
+    for (std::size_t i : touched) {
+        if (auto err = checkTrack(tl.tracks[i]); !err.empty()) {
+            return EditResult::failure(err);
+        }
+    }
+    return EditResult::success();
+}
+
+EditResult lockedError(const Track& t)
+{
+    return EditResult::failure("「" + t.name + "」はロックされています");
+}
+
+std::optional<Time> framesToTime(std::int64_t frames, const FrameRate& rate)
+{
+    return frameToTime(frames, rate);
+}
+
+/// Frames of source media available from `sourceIn` to the end, if limited.
+std::optional<std::int64_t> availableFrames(const Clip& c, const EditContext& ctx)
+{
+    if (!hasSourceLength(c.kind) || !c.asset || !ctx.assetDuration) {
+        return std::nullopt;
+    }
+    const auto total = ctx.assetDuration(*c.asset);
+    if (!total) {
+        return std::nullopt;
+    }
+    const auto remaining = total->checkedSub(c.sourceIn);
+    if (!remaining || remaining->ticks() <= 0) {
+        return 0;
+    }
+    return framesForDuration(*remaining, ctx.frameRate);
+}
+
+EditResult checkSourceLength(const Clip& c, const EditContext& ctx)
+{
+    if (c.sourceIn.ticks() < 0) {
+        return EditResult::failure("素材の先頭より前には伸ばせません");
+    }
+    if (const auto avail = availableFrames(c, ctx); avail && c.duration > *avail) {
+        return EditResult::failure("素材の長さを超えて伸ばすことはできません");
+    }
+    return EditResult::success();
+}
+
+/// Shortens fades that no longer fit after the clip got shorter.
+void clampFades(Clip& c)
+{
+    c.fade.inFrames = std::clamp<std::int64_t>(c.fade.inFrames, 0, c.duration);
+    c.fade.outFrames = std::clamp<std::int64_t>(c.fade.outFrames, 0, c.duration - c.fade.inFrames);
+}
+
+/// Replaces link ids that only one clip carries (its partner is gone).
+void normalizeLinks(Timeline& tl)
+{
+    std::unordered_map<LinkId, int> counts;
+    for (const auto& t : tl.tracks) {
+        for (const auto& c : t.clips) {
+            if (c.link) {
+                ++counts[*c.link];
+            }
+        }
+    }
+    for (auto& t : tl.tracks) {
+        for (auto& c : t.clips) {
+            if (c.link && counts[*c.link] < 2) {
+                c.link.reset();
+            }
+        }
+    }
+}
+
+/// Indices of tracks of `kind`, top to bottom.
+std::vector<std::size_t> tracksOfKind(const Timeline& tl, TrackKind kind)
+{
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < tl.tracks.size(); ++i) {
+        if (tl.tracks[i].kind == kind) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+namespace edit {
+
+EditResult insertClip(Timeline& tl, const TrackId& trackId, Clip clip, const EditContext& ctx)
+{
+    const auto ti = tl.trackIndex(trackId);
+    if (!ti) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    if (tl.tracks[*ti].locked) {
+        return lockedError(tl.tracks[*ti]);
+    }
+    if (clip.id.isNull()) {
+        clip.id = Uuid::generate();
+    }
+    if (tl.locate(clip.id)) {
+        return EditResult::failure("同じIDのクリップが既にあります");
+    }
+    if (auto r = checkSourceLength(clip, ctx); !r) {
+        return r;
+    }
+    Timeline next = tl;
+    next.tracks[*ti].clips.push_back(std::move(clip));
+    sortClips(next.tracks[*ti]);
+    if (auto r = checkTracks(next, {*ti}); !r) {
+        return r;
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult moveClips(Timeline& tl, const std::vector<ClipId>& ids, std::int64_t deltaFrames, int trackDelta,
+                     TrackKind trackKind)
+{
+    if (ids.empty() || (deltaFrames == 0 && trackDelta == 0)) {
+        return EditResult::success();
+    }
+    const IdSet moving = toSet(ids);
+    const auto kindTracks = tracksOfKind(tl, trackKind);
+
+    Timeline next = tl;
+    std::vector<std::pair<std::size_t, Clip>> lifted; // (target track, clip)
+    std::set<std::size_t> touched;
+
+    for (std::size_t t = 0; t < tl.tracks.size(); ++t) {
+        auto& clips = next.tracks[t].clips;
+        for (auto it = clips.begin(); it != clips.end();) {
+            if (!moving.count(it->id)) {
+                ++it;
+                continue;
+            }
+            if (tl.tracks[t].locked) {
+                return lockedError(tl.tracks[t]);
+            }
+            std::size_t target = t;
+            if (trackDelta != 0 && tl.tracks[t].kind == trackKind) {
+                const auto pos = std::find(kindTracks.begin(), kindTracks.end(), t) - kindTracks.begin();
+                const auto newPos = pos + trackDelta;
+                if (newPos < 0 || newPos >= static_cast<std::ptrdiff_t>(kindTracks.size())) {
+                    return EditResult::failure("移動先のトラックがありません");
+                }
+                target = kindTracks[static_cast<std::size_t>(newPos)];
+                if (tl.tracks[target].locked) {
+                    return lockedError(tl.tracks[target]);
+                }
+            }
+            Clip c = *it;
+            c.start += deltaFrames;
+            lifted.emplace_back(target, std::move(c));
+            touched.insert(t);
+            touched.insert(target);
+            it = clips.erase(it);
+        }
+    }
+    if (lifted.size() != moving.size()) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    for (auto& [target, clip] : lifted) {
+        next.tracks[target].clips.push_back(std::move(clip));
+    }
+    for (std::size_t t : touched) {
+        sortClips(next.tracks[t]);
+    }
+    if (auto r = checkTracks(next, touched); !r) {
+        return r;
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult trimStart(Timeline& tl, const ClipId& id, std::int64_t newStart, const EditContext& ctx)
+{
+    const auto loc = tl.locate(id);
+    if (!loc) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    if (tl.tracks[loc->track].locked) {
+        return lockedError(tl.tracks[loc->track]);
+    }
+    Timeline next = tl;
+    Clip& c = next.tracks[loc->track].clips[loc->index];
+    if (newStart >= c.end()) {
+        return EditResult::failure("クリップの長さは 1 フレーム以上必要です");
+    }
+    const std::int64_t shift = newStart - c.start;
+    if (shift == 0) {
+        return EditResult::success();
+    }
+    if (hasSourceLength(c.kind)) {
+        const auto offset = framesToTime(shift, ctx.frameRate);
+        const auto in = offset ? c.sourceIn.checkedAdd(*offset) : std::nullopt;
+        if (!in) {
+            return EditResult::failure("時間の計算がオーバーフローしました");
+        }
+        c.sourceIn = *in;
+    }
+    c.duration = c.end() - newStart;
+    c.start = newStart;
+    shiftKeyframes(c, -shift); // keyframes stay with the content
+    clampFades(c);
+    if (auto r = checkSourceLength(c, ctx); !r) {
+        return r;
+    }
+    sortClips(next.tracks[loc->track]);
+    if (auto r = checkTracks(next, {loc->track}); !r) {
+        return r;
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult trimEnd(Timeline& tl, const ClipId& id, std::int64_t newEnd, const EditContext& ctx)
+{
+    const auto loc = tl.locate(id);
+    if (!loc) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    if (tl.tracks[loc->track].locked) {
+        return lockedError(tl.tracks[loc->track]);
+    }
+    Timeline next = tl;
+    Clip& c = next.tracks[loc->track].clips[loc->index];
+    if (newEnd <= c.start) {
+        return EditResult::failure("クリップの長さは 1 フレーム以上必要です");
+    }
+    c.duration = newEnd - c.start;
+    clampFades(c);
+    if (auto r = checkSourceLength(c, ctx); !r) {
+        return r;
+    }
+    if (auto r = checkTracks(next, {loc->track}); !r) {
+        return r;
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult splitClips(Timeline& tl, const std::vector<ClipId>& ids, std::int64_t frame, const EditContext& ctx,
+                      std::vector<ClipId>* created)
+{
+    const IdSet wanted = toSet(ids);
+    Timeline next = tl;
+    std::unordered_map<LinkId, LinkId> newLinks; // left link -> right link
+    std::vector<ClipId> made;
+    std::set<std::size_t> touched;
+
+    for (std::size_t t = 0; t < next.tracks.size(); ++t) {
+        Track& track = next.tracks[t];
+        std::vector<Clip> rights;
+        for (Clip& c : track.clips) {
+            if (!wanted.count(c.id) || frame <= c.start || frame >= c.end()) {
+                continue;
+            }
+            if (track.locked) {
+                return lockedError(track);
+            }
+            Clip right = c;
+            right.id = Uuid::generate();
+            right.start = frame;
+            right.duration = c.end() - frame;
+            shiftKeyframes(right, -(frame - c.start));
+            if (hasSourceLength(c.kind)) {
+                const auto offset = framesToTime(frame - c.start, ctx.frameRate);
+                const auto in = offset ? c.sourceIn.checkedAdd(*offset) : std::nullopt;
+                if (!in) {
+                    return EditResult::failure("時間の計算がオーバーフローしました");
+                }
+                right.sourceIn = *in;
+            }
+            if (c.link) {
+                auto [it, inserted] = newLinks.try_emplace(*c.link, Uuid::generate());
+                right.link = it->second;
+            }
+            c.duration = frame - c.start;
+            // The fade-in stays on the left part, the fade-out moves to the right part.
+            c.fade.outFrames = 0;
+            right.fade.inFrames = 0;
+            clampFades(c);
+            clampFades(right);
+            made.push_back(right.id);
+            rights.push_back(std::move(right));
+        }
+        if (!rights.empty()) {
+            for (auto& r : rights) {
+                track.clips.push_back(std::move(r));
+            }
+            sortClips(track);
+            touched.insert(t);
+        }
+    }
+    if (made.empty()) {
+        return EditResult::failure("再生ヘッドの位置にある選択クリップがありません");
+    }
+    normalizeLinks(next);
+    if (auto r = checkTracks(next, touched); !r) {
+        return r;
+    }
+    tl = std::move(next);
+    if (created) {
+        *created = std::move(made);
+    }
+    return EditResult::success();
+}
+
+EditResult deleteClips(Timeline& tl, const std::vector<ClipId>& ids)
+{
+    const IdSet doomed = toSet(ids);
+    Timeline next = tl;
+    std::size_t removed = 0;
+    for (auto& track : next.tracks) {
+        const auto before = track.clips.size();
+        const bool hit = std::any_of(track.clips.begin(), track.clips.end(),
+                                     [&](const Clip& c) { return doomed.count(c.id) > 0; });
+        if (hit && track.locked) {
+            return lockedError(track);
+        }
+        std::erase_if(track.clips, [&](const Clip& c) { return doomed.count(c.id) > 0; });
+        removed += before - track.clips.size();
+    }
+    if (removed == 0) {
+        return EditResult::failure("削除するクリップがありません");
+    }
+    normalizeLinks(next);
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult pasteClips(Timeline& tl, const std::vector<ClipOnTrack>& clips, std::int64_t atFrame,
+                      const EditContext& ctx, std::vector<ClipId>* created)
+{
+    if (clips.empty()) {
+        return EditResult::failure("貼り付けるクリップがありません");
+    }
+    std::int64_t earliest = clips.front().clip.start;
+    for (const auto& c : clips) {
+        earliest = std::min(earliest, c.clip.start);
+    }
+    const std::int64_t delta = atFrame - earliest;
+
+    Timeline next = tl;
+    std::unordered_map<LinkId, LinkId> linkMap;
+    std::vector<ClipId> made;
+    std::set<std::size_t> touched;
+    for (const auto& item : clips) {
+        const auto ti = next.trackIndex(item.track);
+        if (!ti) {
+            return EditResult::failure("貼り付け先のトラックがありません");
+        }
+        if (next.tracks[*ti].locked) {
+            return lockedError(next.tracks[*ti]);
+        }
+        Clip c = item.clip;
+        c.id = Uuid::generate();
+        c.start += delta;
+        if (c.link) {
+            auto [it, inserted] = linkMap.try_emplace(*c.link, Uuid::generate());
+            c.link = it->second;
+        }
+        if (auto r = checkSourceLength(c, ctx); !r) {
+            return r;
+        }
+        made.push_back(c.id);
+        next.tracks[*ti].clips.push_back(std::move(c));
+        touched.insert(*ti);
+    }
+    for (std::size_t t : touched) {
+        sortClips(next.tracks[t]);
+    }
+    if (auto r = checkTracks(next, touched); !r) {
+        return EditResult::failure("貼り付け先に空きがありません（" + r.error + "）");
+    }
+    normalizeLinks(next);
+    tl = std::move(next);
+    if (created) {
+        *created = std::move(made);
+    }
+    return EditResult::success();
+}
+
+namespace {
+
+bool finite(double v)
+{
+    return std::isfinite(v);
+}
+
+/// Locates a modifiable clip or explains why not.
+EditResult modifiableClip(Timeline& tl, const ClipId& id, Clip** out)
+{
+    const auto loc = tl.locate(id);
+    if (!loc) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    Track& track = tl.tracks[loc->track];
+    if (track.locked) {
+        return lockedError(track);
+    }
+    *out = &track.clips[loc->index];
+    return EditResult::success();
+}
+
+} // namespace
+
+EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& t)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (c->kind == ClipKind::Audio) {
+        return EditResult::failure("音声クリップには配置の設定がありません");
+    }
+    if (!finite(t.x) || !finite(t.y) || !finite(t.rotation) || !finite(t.scaleX) || !finite(t.scaleY) ||
+        std::abs(t.x) > 1e6 || std::abs(t.y) > 1e6 || std::abs(t.rotation) > 1e6) {
+        return EditResult::failure("数値が範囲外です");
+    }
+    if (t.scaleX <= 0.0 || t.scaleY <= 0.0 || t.scaleX > 100.0 || t.scaleY > 100.0) {
+        return EditResult::failure("拡大率は 0% より大きく 10000% 以下にしてください");
+    }
+    if (!(t.opacity >= 0.0 && t.opacity <= 1.0)) {
+        return EditResult::failure("透明度は 0〜100% で指定してください");
+    }
+    c->transform = t;
+    return EditResult::success();
+}
+
+EditResult setFade(Timeline& tl, const ClipId& id, const Fade& fade)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (fade.inFrames < 0 || fade.outFrames < 0) {
+        return EditResult::failure("フェードの長さは 0 以上にしてください");
+    }
+    if (fade.inFrames + fade.outFrames > c->duration) {
+        return EditResult::failure("フェードイン・アウトの合計がクリップの長さを超えています");
+    }
+    c->fade = fade;
+    return EditResult::success();
+}
+
+EditResult setText(Timeline& tl, const ClipId& id, const std::string& text, const TextStyle& s)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (c->kind != ClipKind::Text) {
+        return EditResult::failure("テキストクリップではありません");
+    }
+    const bool ok = finite(s.fontSize) && s.fontSize > 0.0 && s.fontSize <= 2000.0 && finite(s.lineSpacing) &&
+                    s.lineSpacing >= 0.1 && s.lineSpacing <= 10.0 && finite(s.letterSpacing) &&
+                    std::abs(s.letterSpacing) <= 1000.0 && finite(s.outlineWidth) && s.outlineWidth >= 0.0 &&
+                    s.outlineWidth <= 200.0 && finite(s.shadowOffsetX) && finite(s.shadowOffsetY) &&
+                    std::abs(s.shadowOffsetX) <= 1000.0 && std::abs(s.shadowOffsetY) <= 1000.0 &&
+                    finite(s.shadowBlur) && s.shadowBlur >= 0.0 && s.shadowBlur <= 200.0 &&
+                    finite(s.backgroundPadding) && s.backgroundPadding >= 0.0 && s.backgroundPadding <= 1000.0;
+    if (!ok) {
+        return EditResult::failure("テキストの設定値が範囲外です");
+    }
+    c->text = text;
+    c->textStyle = s;
+    return EditResult::success();
+}
+
+EditResult setVolume(Timeline& tl, const ClipId& id, double volume)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (c->kind != ClipKind::Audio) {
+        return EditResult::failure("音声クリップではありません");
+    }
+    if (!(finite(volume) && volume >= 0.0 && volume <= 4.0)) {
+        return EditResult::failure("音量は 0〜400% で指定してください");
+    }
+    c->volume = volume;
+    return EditResult::success();
+}
+
+EditResult setClipEnabled(Timeline& tl, const ClipId& id, bool enabled)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    c->enabled = enabled;
+    return EditResult::success();
+}
+
+namespace {
+
+EditResult findEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId, Clip** clip, std::size_t* index)
+{
+    if (auto r = modifiableClip(tl, clipId, clip); !r) {
+        return r;
+    }
+    auto& effects = (*clip)->effects;
+    const auto it = std::find_if(effects.begin(), effects.end(), [&](const Effect& e) { return e.id == effectId; });
+    if (it == effects.end()) {
+        return EditResult::failure("エフェクトが見つかりません");
+    }
+    *index = static_cast<std::size_t>(it - effects.begin());
+    return EditResult::success();
+}
+
+EditResult checkParam(const EffectParamInfo& p, double value)
+{
+    if (!finite(value) || value < p.min || value > p.max) {
+        return EditResult::failure(p.label + " が範囲外です");
+    }
+    if (p.type == EffectParamType::Bool && value != 0.0 && value != 1.0) {
+        return EditResult::failure(p.label + " が範囲外です");
+    }
+    return EditResult::success();
+}
+
+} // namespace
+
+EditResult addEffect(Timeline& tl, const ClipId& clipId, Effect effect, std::size_t index)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, clipId, &c); !r) {
+        return r;
+    }
+    const EffectInfo* info = findEffectInfo(effect.type);
+    if (!info) {
+        return EditResult::failure("不明なエフェクトです");
+    }
+    if (!info->appliesTo(c->kind)) {
+        return EditResult::failure(info->target == EffectTarget::Audio ? "音声クリップにだけ追加できるエフェクトです"
+                                                                        : "映像・画像・テキストにだけ追加できるエフェクトです");
+    }
+    if (effect.id.isNull()) {
+        return EditResult::failure("エフェクトIDが空です");
+    }
+    for (const auto& e : c->effects) {
+        if (e.id == effect.id) {
+            return EditResult::failure("エフェクトIDが重複しています");
+        }
+    }
+    for (const auto& p : info->params) {
+        const auto it = effect.params.find(p.key);
+        if (it == effect.params.end()) {
+            effect.params[p.key] = p.defaultValue;
+        } else if (auto r = checkParam(p, it->second); !r) {
+            return r;
+        }
+    }
+    effect.version = info->version;
+    index = std::min(index, c->effects.size());
+    c->effects.insert(c->effects.begin() + static_cast<std::ptrdiff_t>(index), std::move(effect));
+    return EditResult::success();
+}
+
+EditResult removeEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId)
+{
+    Clip* c = nullptr;
+    std::size_t i = 0;
+    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
+        return r;
+    }
+    c->effects.erase(c->effects.begin() + static_cast<std::ptrdiff_t>(i));
+    return EditResult::success();
+}
+
+EditResult moveEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId, std::size_t newIndex)
+{
+    Clip* c = nullptr;
+    std::size_t i = 0;
+    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
+        return r;
+    }
+    newIndex = std::min(newIndex, c->effects.size() - 1);
+    if (newIndex == i) {
+        return EditResult::success();
+    }
+    Effect moving = std::move(c->effects[i]);
+    c->effects.erase(c->effects.begin() + static_cast<std::ptrdiff_t>(i));
+    c->effects.insert(c->effects.begin() + static_cast<std::ptrdiff_t>(newIndex), std::move(moving));
+    return EditResult::success();
+}
+
+EditResult setEffectEnabled(Timeline& tl, const ClipId& clipId, const EffectId& effectId, bool enabled)
+{
+    Clip* c = nullptr;
+    std::size_t i = 0;
+    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
+        return r;
+    }
+    c->effects[i].enabled = enabled;
+    return EditResult::success();
+}
+
+EditResult setEffectParam(Timeline& tl, const ClipId& clipId, const EffectId& effectId, const std::string& key,
+                          double value)
+{
+    Clip* c = nullptr;
+    std::size_t i = 0;
+    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
+        return r;
+    }
+    Effect& e = c->effects[i];
+    const EffectInfo* info = findEffectInfo(e.type);
+    if (!info) {
+        return EditResult::failure("不明なエフェクトのため変更できません");
+    }
+    const EffectParamInfo* p = info->param(key);
+    if (!p) {
+        return EditResult::failure("不明なパラメータです");
+    }
+    if (auto r = checkParam(*p, value); !r) {
+        return r;
+    }
+    e.params[key] = value;
+    return EditResult::success();
+}
+
+EditResult addTrack(Timeline& tl, TrackKind kind, std::size_t index, std::string name, TrackId* created)
+{
+    Track t = makeTrack(kind, std::move(name));
+    if (created) {
+        *created = t.id;
+    }
+    index = std::min(index, tl.tracks.size());
+    tl.tracks.insert(tl.tracks.begin() + static_cast<std::ptrdiff_t>(index), std::move(t));
+    return EditResult::success();
+}
+
+EditResult removeTrack(Timeline& tl, const TrackId& id)
+{
+    const auto ti = tl.trackIndex(id);
+    if (!ti) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    const Track& t = tl.tracks[*ti];
+    if (t.locked) {
+        return lockedError(t);
+    }
+    if (tracksOfKind(tl, t.kind).size() <= 1) {
+        return EditResult::failure(t.kind == TrackKind::Video ? "映像トラックは最低 1 つ必要です"
+                                                               : "音声トラックは最低 1 つ必要です");
+    }
+    Timeline next = tl;
+    next.tracks.erase(next.tracks.begin() + static_cast<std::ptrdiff_t>(*ti));
+    normalizeLinks(next);
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult renameTrack(Timeline& tl, const TrackId& id, std::string name)
+{
+    Track* t = tl.findTrack(id);
+    if (!t) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    if (name.empty()) {
+        return EditResult::failure("トラック名を入力してください");
+    }
+    t->name = std::move(name);
+    return EditResult::success();
+}
+
+EditResult setTrackLocked(Timeline& tl, const TrackId& id, bool locked)
+{
+    Track* t = tl.findTrack(id);
+    if (!t) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    t->locked = locked;
+    return EditResult::success();
+}
+
+EditResult setTrackVisible(Timeline& tl, const TrackId& id, bool visible)
+{
+    Track* t = tl.findTrack(id);
+    if (!t) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    t->visible = visible;
+    return EditResult::success();
+}
+
+EditResult setTrackMuted(Timeline& tl, const TrackId& id, bool muted)
+{
+    Track* t = tl.findTrack(id);
+    if (!t) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    t->muted = muted;
+    return EditResult::success();
+}
+
+EditResult setTrackVolume(Timeline& tl, const TrackId& id, double volume)
+{
+    Track* t = tl.findTrack(id);
+    if (!t) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    if (t->kind != TrackKind::Audio) {
+        return EditResult::failure("音声トラックではありません");
+    }
+    if (!(std::isfinite(volume) && volume >= 0.0 && volume <= 4.0)) {
+        return EditResult::failure("音量は 0〜400% で指定してください");
+    }
+    t->volume = volume;
+    return EditResult::success();
+}
+
+} // namespace edit
+
+std::vector<ClipId> withLinkedClips(const Timeline& tl, const std::vector<ClipId>& ids)
+{
+    std::unordered_set<LinkId> links;
+    IdSet result = toSet(ids);
+    for (const auto& id : ids) {
+        if (const Clip* c = tl.findClip(id); c && c->link) {
+            links.insert(*c->link);
+        }
+    }
+    std::vector<ClipId> out(ids.begin(), ids.end());
+    for (const auto& t : tl.tracks) {
+        for (const auto& c : t.clips) {
+            if (c.link && links.count(*c.link) && result.insert(c.id).second) {
+                out.push_back(c.id);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<ClipOnTrack> copyClips(const Timeline& tl, const std::vector<ClipId>& ids)
+{
+    const IdSet wanted = toSet(ids);
+    std::vector<ClipOnTrack> out;
+    for (const auto& t : tl.tracks) {
+        for (const auto& c : t.clips) {
+            if (wanted.count(c.id)) {
+                out.push_back({c, t.id});
+            }
+        }
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const ClipOnTrack& a, const ClipOnTrack& b) { return a.clip.start < b.clip.start; });
+    return out;
+}
+
+std::int64_t framesForDuration(Time duration, const FrameRate& rate)
+{
+    // ceil(ticks * num / (TPS * den))
+    const auto divisor = mulDiv(Time::kTicksPerSecond, rate.den(), 1, Rounding::Floor);
+    if (!divisor) {
+        return 1;
+    }
+    const auto frames = mulDiv(duration.ticks(), rate.num(), *divisor, Rounding::Ceil);
+    return std::max<std::int64_t>(1, frames.value_or(1));
+}
+
+std::optional<Clip> makeClipForAsset(const MediaAsset& asset, ClipKind kind, std::int64_t start,
+                                     const FrameRate& rate, std::int64_t stillFrames)
+{
+    if (!asset.info || asset.status == AssetStatus::Analyzing) {
+        return std::nullopt;
+    }
+    Clip c;
+    c.id = Uuid::generate();
+    c.kind = kind;
+    c.name = asset.displayName();
+    c.asset = asset.id;
+    c.start = start;
+    if (hasSourceLength(kind)) {
+        if (!asset.info->duration) {
+            return std::nullopt;
+        }
+        c.duration = framesForDuration(*asset.info->duration, rate);
+    } else {
+        c.duration = std::max<std::int64_t>(1, stillFrames);
+    }
+    return c;
+}
+
+std::vector<std::int64_t> snapPoints(const Timeline& tl, const std::vector<ClipId>& excluded, std::int64_t playhead)
+{
+    const IdSet skip = toSet(excluded);
+    std::vector<std::int64_t> pts{0, playhead};
+    for (const auto& t : tl.tracks) {
+        for (const auto& c : t.clips) {
+            if (!skip.count(c.id)) {
+                pts.push_back(c.start);
+                pts.push_back(c.end());
+            }
+        }
+    }
+    std::sort(pts.begin(), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+    return pts;
+}
+
+std::int64_t snapFrame(std::int64_t frame, const std::vector<std::int64_t>& points, std::int64_t threshold)
+{
+    std::int64_t best = frame;
+    std::int64_t bestDist = threshold + 1;
+    for (const auto p : points) {
+        const std::int64_t d = p > frame ? p - frame : frame - p;
+        if (d < bestDist) {
+            bestDist = d;
+            best = p;
+        }
+    }
+    return bestDist <= threshold ? best : frame;
+}
+
+double fadeFactor(const Clip& clip, std::int64_t frame)
+{
+    double f = 1.0;
+    const std::int64_t pos = frame - clip.start;
+    if (clip.fade.inFrames > 0 && pos < clip.fade.inFrames) {
+        f = std::min(f, static_cast<double>(std::max<std::int64_t>(0, pos)) / static_cast<double>(clip.fade.inFrames));
+    }
+    const std::int64_t fromEnd = clip.end() - 1 - frame;
+    if (clip.fade.outFrames > 0 && fromEnd < clip.fade.outFrames) {
+        f = std::min(f, static_cast<double>(std::max<std::int64_t>(0, fromEnd)) /
+                            static_cast<double>(clip.fade.outFrames));
+    }
+    return f;
+}
+
+EditResult validateTimeline(const Timeline& tl)
+{
+    std::unordered_set<Uuid> ids;
+    for (const auto& t : tl.tracks) {
+        if (!ids.insert(t.id).second) {
+            return EditResult::failure("トラックIDが重複しています");
+        }
+        for (std::size_t i = 1; i < t.clips.size(); ++i) {
+            if (t.clips[i - 1].start > t.clips[i].start) {
+                return EditResult::failure("クリップの順序が不正です");
+            }
+        }
+        if (auto err = checkTrack(t); !err.empty()) {
+            return EditResult::failure(err);
+        }
+        for (const auto& c : t.clips) {
+            if (c.id.isNull() || !ids.insert(c.id).second) {
+                return EditResult::failure("クリップIDが重複しているか空です");
+            }
+            auto validKeys = [](const std::map<std::string, Animation>& m) {
+                for (const auto& [path, a] : m) {
+                    for (std::size_t i = 0; i < a.keys.size(); ++i) {
+                        if (!std::isfinite(a.keys[i].value) || (i > 0 && a.keys[i - 1].frame >= a.keys[i].frame)) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            bool keysOk = validKeys(c.animations);
+            for (const auto& e : c.effects) {
+                keysOk = keysOk && validKeys(e.animations);
+            }
+            if (!keysOk) {
+                return EditResult::failure("キーフレームの並びか値が不正です");
+            }
+            std::unordered_set<EffectId> effectIds;
+            for (const auto& e : c.effects) {
+                if (e.id.isNull() || !effectIds.insert(e.id).second) {
+                    return EditResult::failure("エフェクトIDが重複しているか空です");
+                }
+                if (const EffectInfo* info = findEffectInfo(e.type); info && !info->appliesTo(c.kind)) {
+                    return EditResult::failure("クリップに合わないエフェクトがあります");
+                }
+            }
+        }
+    }
+    return EditResult::success();
+}
+
+} // namespace destiny::model
