@@ -97,7 +97,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | 互換性 | ✅ 形式 13 以前のテキストはカスタムとして開け、見た目は同じ（既存のテキストのテストすべて成功） |
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、装飾・合成モード・キーフレーム・オブジェクトの UI テストで検出なし |
 | 表示確認 | ✅ 7 種の装飾の見本、プロパティ |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：AviUtl の各装飾の太さ・ずらし量とは同じではない（docs/BLEND.md の値）
 
