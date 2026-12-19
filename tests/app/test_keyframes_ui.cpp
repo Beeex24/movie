@@ -173,7 +173,7 @@ TEST_CASE("effects panel: effect parameters get keyframes", "[keyframes-ui]")
     CHECK(keyframeFrames(firstClip(s)) == std::vector<std::int64_t>{0, 20});
 }
 
-TEST_CASE("properties panel: motion button (移動方法)", "[keyframes-ui][motion]")
+TEST_CASE("properties panel: motion button (motion modes)", "[keyframes-ui][motion]")
 {
     AppSession s;
     PropertiesPanel panel(s);
