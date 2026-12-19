@@ -201,7 +201,7 @@ TEST_CASE("extended drawing round trips through the project file", "[camera][ext
     REQUIRE(edit::setKeyframe(tl, id, param::kRotationY, {12, 180.0, Interpolation::EaseOut}));
 
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 13") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 14") != std::string::npos);
     CHECK(json.find("\"renderMode\": \"extended\"") != std::string::npos);
     const LoadResult r = parseProject(json, {});
     INFO(r.error);
@@ -215,7 +215,7 @@ TEST_CASE("extended drawing round trips through the project file", "[camera][ext
 
     // A version 7 file (before 3D): no renderMode, no 3D values -> standard, defaults.
     std::string v7 = json;
-    v7.replace(v7.find("\"formatVersion\": 13"), 19, "\"formatVersion\": 7");
+    v7.replace(v7.find("\"formatVersion\": 14"), 19, "\"formatVersion\": 7");
     // Rename the new keys (unknown keys are ignored), as if they were absent.
     for (const char* key : {"\"renderMode\"", "\"z\"", "\"scaleZ\""}) {
         const auto at = v7.find(key);

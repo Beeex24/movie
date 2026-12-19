@@ -131,6 +131,28 @@ struct Fade {
 enum class TextAlign { Left, Center, Right };
 
 /// Colours are 0xAARRGGBB.
+/// 文字の装飾 (AviUtl's list). Custom uses the outline / shadow / fill
+/// values of TextStyle as they are; the presets derive them from the font
+/// size (so they keep their proportions when the size changes) with
+/// TextStyle::outlineColor as the one 影・縁色. See resolvedTextStyle.
+enum class TextDecoration {
+    Custom,          ///< カスタム: the values below
+    Plain,           ///< 標準文字
+    Shadow,          ///< 影付き文字
+    ShadowLight,     ///< 影付き文字(薄): half transparent shadow
+    Outline,         ///< 縁取り文字
+    OutlineThin,     ///< 縁取り文字(細)
+    OutlineOnly,     ///< 縁のみ: the outline without the letters' fill
+    OutlineOnlyThin, ///< 縁のみ(細)
+};
+inline constexpr int kTextDecorationCount = 8;
+/// Preset sizes as a fraction of the font size.
+inline constexpr double kDecorationOutline = 0.07;
+inline constexpr double kDecorationOutlineThin = 0.035;
+inline constexpr double kDecorationShadowOffset = 0.06;
+[[nodiscard]] const char* toString(TextDecoration d) noexcept;
+[[nodiscard]] std::optional<TextDecoration> textDecorationFromString(std::string_view s) noexcept;
+
 struct TextStyle {
     std::string fontFamily = "Yu Gothic UI";
     double fontSize = 72.0; ///< project pixels
@@ -154,9 +176,16 @@ struct TextStyle {
     /// 自動スクロール: over the object's length the text moves up from just
     /// below the frame to just above it (credits), around its placed position.
     bool autoScroll = false;
+    TextDecoration decoration = TextDecoration::Custom; ///< 文字の装飾
+    bool fill = true; ///< the letters are filled (false: outline only)
 
     friend bool operator==(const TextStyle&, const TextStyle&) = default;
 };
+
+/// The style as drawn: for a preset decoration, its outline, shadow and fill
+/// (from the font size and outlineColor); Custom unchanged. Background,
+/// colours of the letters, spacing etc. are never changed.
+[[nodiscard]] TextStyle resolvedTextStyle(const TextStyle& style);
 
 /// シーンチェンジ at the start of a clip: over its first `duration` frames the
 /// picture switches from what the previous clip on the same track shows

@@ -168,8 +168,17 @@ RgbaImage rasterizeText(const std::string& utf8Text, const model::TextStyle& s, 
             p.drawPath(path);
         }
         p.setPen(Qt::NoPen);
-        p.setBrush(only ? *only : argb(s.color));
-        p.drawPath(path);
+        if (s.fill) {
+            p.setBrush(only ? *only : argb(s.color));
+            p.drawPath(path);
+        } else {
+            // 縁のみ: the letters themselves are cut out of the outline (and
+            // the background), leaving a hollow ring around them.
+            p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            p.setBrush(Qt::black);
+            p.drawPath(path);
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        }
     };
 
     QImage body(w, h, QImage::Format_ARGB32_Premultiplied);

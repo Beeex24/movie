@@ -143,6 +143,8 @@ private:
     QDoubleSpinBox* m_shadowBlur = nullptr;
     QCheckBox* m_background = nullptr;
     QCheckBox* m_autoScroll = nullptr;
+    QComboBox* m_decoration = nullptr; ///< 文字の装飾
+    QCheckBox* m_fill = nullptr;
     ColorButton* m_backgroundColor = nullptr;
     QDoubleSpinBox* m_backgroundPadding = nullptr;
 };

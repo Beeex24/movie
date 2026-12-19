@@ -112,7 +112,7 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
                 clip.duration > 1 ? static_cast<double>(local) / static_cast<double>(clip.duration - 1) : 0.0;
         }
         layer.text = clip.text;
-        layer.textStyle = clip.textStyle;
+        layer.textStyle = resolvedTextStyle(clip.textStyle); // drawn as the decoration says
         layer.textScaleX = t.scaleX * canvasScale;
         layer.textScaleY = t.scaleY * canvasScale;
         layer.rect = centeredRect(layer.centerX, layer.centerY, 0, 0);

@@ -585,6 +585,21 @@ void PropertiesPanel::buildText(QWidget* host)
     m_align->addItem(tr("右揃え"), static_cast<int>(TextAlign::Right));
     m_lineSpacing = named(makeSpin(m_text, 0.1, 10, 2, 0.05, tr(" 倍")), "prop.lineSpacing");
     m_letterSpacing = named(makeSpin(m_text, -1000, 1000, 1, 1, tr(" px")), "prop.letterSpacing");
+    m_decoration = named(new QComboBox(m_text), "prop.decoration");
+    // AviUtl's list, then the free settings.
+    const std::pair<TextDecoration, QString> decorations[] = {
+        {TextDecoration::Plain, tr("標準文字")},          {TextDecoration::Shadow, tr("影付き文字")},
+        {TextDecoration::ShadowLight, tr("影付き文字(薄)")}, {TextDecoration::Outline, tr("縁取り文字")},
+        {TextDecoration::OutlineThin, tr("縁取り文字(細)")}, {TextDecoration::OutlineOnly, tr("縁のみ")},
+        {TextDecoration::OutlineOnlyThin, tr("縁のみ(細)")}, {TextDecoration::Custom, tr("カスタム（下の設定）")},
+    };
+    for (const auto& [d, name] : decorations) {
+        m_decoration->addItem(name, static_cast<int>(d));
+    }
+    m_decoration->setToolTip(tr("文字の装飾。縁・影の太さは文字の大きさに合わせて決まり、色は「影・縁色」を使います。\n"
+                                "カスタムにすると、縁取り・影の値を自由に変えられます"));
+    m_fill = named(new QCheckBox(tr("文字を塗る"), m_text), "prop.fill");
+    m_fill->setToolTip(tr("オフにすると縁だけが描かれます（カスタムのとき）"));
     m_outline = named(new QCheckBox(tr("縁取り"), m_text), "prop.outline");
     m_outlineColor = named(new ColorButton(m_text), "prop.outlineColor");
     m_outlineWidth = named(makeSpin(m_text, 0, 200, 1, 1, tr(" px")), "prop.outlineWidth");
@@ -606,10 +621,12 @@ void PropertiesPanel::buildText(QWidget* host)
     form->addRow(tr("色"), row(m_text, {m_color, m_align}));
     form->addRow(tr("行間"), m_lineSpacing);
     form->addRow(tr("字間"), m_letterSpacing);
+    form->addRow(tr("装飾"), m_decoration);
     form->addRow(m_outline, row(m_text, {m_outlineColor, m_outlineWidth}));
     form->addRow(m_shadow, row(m_text, {m_shadowColor, m_shadowBlur}));
     form->addRow(QString(), row(m_text, {m_shadowX, m_shadowY}));
     form->addRow(m_background, row(m_text, {m_backgroundColor, m_backgroundPadding}));
+    form->addRow(QString(), m_fill);
     form->addRow(QString(), m_autoScroll);
 
     auto styleNum = [this](QDoubleSpinBox* box, const char* field, double TextStyle::*member) {
@@ -635,6 +652,16 @@ void PropertiesPanel::buildText(QWidget* host)
     styleBool(m_shadow, "shadow", &TextStyle::shadow);
     styleBool(m_background, "background", &TextStyle::background);
     styleBool(m_autoScroll, "autoScroll", &TextStyle::autoScroll);
+    styleBool(m_fill, "fill", &TextStyle::fill);
+    connect(m_decoration, &QComboBox::currentIndexChanged, this, [this] {
+        const auto d = static_cast<TextDecoration>(m_decoration->currentData().toInt());
+        commitText("decoration", [&](std::string&, TextStyle& s) {
+            if (d == TextDecoration::Custom) {
+                s = resolvedTextStyle(s); // keeps the look, now with free values
+            }
+            s.decoration = d;
+        });
+    });
 
     auto styleColor = [this](ColorButton* b, const char* field, std::uint32_t TextStyle::*member) {
         connect(b, &ColorButton::colorChanged, this,
@@ -815,7 +842,18 @@ void PropertiesPanel::reload()
     // Text
     m_text->setVisible(isText);
     if (isText) {
-        const TextStyle& s = c->textStyle;
+        // Presets: show the values they draw with; only 影・縁色 stays editable.
+        const TextStyle s = resolvedTextStyle(c->textStyle);
+        const bool custom = s.decoration == TextDecoration::Custom;
+        {
+            const QSignalBlocker b(m_decoration);
+            m_decoration->setCurrentIndex(m_decoration->findData(static_cast<int>(s.decoration)));
+        }
+        for (QWidget* w : std::initializer_list<QWidget*>{m_outline, m_outlineWidth, m_shadow, m_shadowColor, m_shadowX,
+                                                          m_shadowY, m_shadowBlur, m_fill}) {
+            w->setEnabled(custom);
+        }
+        m_outlineColor->setToolTip(custom ? tr("縁の色") : tr("影・縁色（装飾の色）"));
         if (!m_textEdit->hasFocus() && m_textEdit->toPlainText() != fromUtf8(c->text)) {
             const QSignalBlocker block(m_textEdit);
             m_textEdit->setPlainText(fromUtf8(c->text));
@@ -837,7 +875,8 @@ void PropertiesPanel::reload()
                                      {m_outline, s.outline},
                                      {m_shadow, s.shadow},
                                      {m_background, s.background},
-                                     {m_autoScroll, s.autoScroll}}) {
+                                     {m_autoScroll, s.autoScroll},
+                                     {m_fill, s.fill}}) {
             const QSignalBlocker b(button);
             button->setChecked(value);
         }

@@ -1,12 +1,12 @@
 # プロジェクトファイル形式（.destiny）
 
-UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 13**。
+UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 14**。
 
 ## 全体
 ```json
 {
   "format": "destiny-project",
-  "formatVersion": 13,
+  "formatVersion": 14,
   "settings": { "width": 1920, "height": 1080, "frameRate": { "num": 30000, "den": 1001 }, "sampleRate": 48000 },
   "assets": [ ... ],
   "scenes": [ ... ]
@@ -107,6 +107,7 @@ UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バー�
 | 5 | 0.8.0 | クリップとエフェクトに `animations`（キーフレーム）を追加。4→5 の変換では空（＝変更なし） |
 | 6 | 0.11.0 | エフェクトに `name`、パラメータに色（`"#RRGGBBAA"`）・文字（文字列）・座標（`key.x` / `key.y`）を追加。5→6 の変換は不要（v5 の内容はそのまま v6 として正しい）。古いアプリが文字のパラメータを読めずに拒否するのを避けるため版を上げた |
 | 7 | 0.16.0 | クリップに `transitionIn`（シーンチェンジ）を追加。6→7 の変換は不要（ない＝シーンチェンジなし） |
+| 14 | 0.28.0 | テキストのスタイルに `decoration`（文字の装飾）と `fill`。13→14 の変換は不要（省略時はカスタム・塗りあり。docs/BLEND.md） |
 | 13 | 0.27.0 | クリップに `blendMode`（合成モード、通常なら省略）、テキストのスタイルに `autoScroll`。12→13 の変換は不要（docs/BLEND.md） |
 | 12 | 0.26.0 | 値ごとの移動方法：`animations` の値が `{"keys": [...], "motion": {"mode", "accelerate", "decelerate", "amount", "interval", "seed", "smooth"}}` にもなる（既定の移動方法なら従来の配列）。11→12 の変換は不要（docs/MOTION.md） |
 | 11 | 0.23.0 | カメラの値のキーフレーム（`camera.x` など）、補間 `"smooth"` と `"bezier"`（キーフレームに `"bezier": [x1, y1, x2, y2]`）。10→11 の変換は不要 |

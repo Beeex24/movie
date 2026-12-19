@@ -191,7 +191,7 @@ TEST_CASE("smooth and bezier keyframes round trip through the project file", "[c
     REQUIRE(edit::setKeyframeBezier(tl, id, param::kCameraZoom, 0, {0.34, 1.56, 0.64, 1.0}));
 
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 13") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 14") != std::string::npos);
     CHECK(json.find("\"interp\": \"smooth\"") != std::string::npos);
     CHECK(json.find("\"bezier\"") != std::string::npos);
     const LoadResult r = parseProject(json, {});

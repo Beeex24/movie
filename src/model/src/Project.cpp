@@ -46,6 +46,69 @@ std::optional<BlendMode> blendModeFromString(std::string_view s) noexcept
     return std::nullopt;
 }
 
+const char* toString(TextDecoration d) noexcept
+{
+    switch (d) {
+    case TextDecoration::Custom: return "custom";
+    case TextDecoration::Plain: return "plain";
+    case TextDecoration::Shadow: return "shadow";
+    case TextDecoration::ShadowLight: return "shadowLight";
+    case TextDecoration::Outline: return "outline";
+    case TextDecoration::OutlineThin: return "outlineThin";
+    case TextDecoration::OutlineOnly: return "outlineOnly";
+    case TextDecoration::OutlineOnlyThin: return "outlineOnlyThin";
+    }
+    return "custom";
+}
+
+std::optional<TextDecoration> textDecorationFromString(std::string_view s) noexcept
+{
+    for (int i = 0; i < kTextDecorationCount; ++i) {
+        const auto d = static_cast<TextDecoration>(i);
+        if (s == toString(d)) {
+            return d;
+        }
+    }
+    return std::nullopt;
+}
+
+TextStyle resolvedTextStyle(const TextStyle& style)
+{
+    TextStyle s = style;
+    if (s.decoration == TextDecoration::Custom) {
+        return s;
+    }
+    s.outline = false;
+    s.shadow = false;
+    s.fill = true;
+    const double size = s.fontSize;
+    switch (s.decoration) {
+    case TextDecoration::Custom:
+    case TextDecoration::Plain: break;
+    case TextDecoration::Shadow:
+    case TextDecoration::ShadowLight:
+        s.shadow = true;
+        s.shadowColor = (s.outlineColor & 0x00FFFFFFu) |
+                        (s.decoration == TextDecoration::ShadowLight ? 0x80000000u : 0xFF000000u);
+        s.shadowOffsetX = s.shadowOffsetY = size * kDecorationShadowOffset;
+        s.shadowBlur = 0.0;
+        break;
+    case TextDecoration::Outline:
+    case TextDecoration::OutlineThin:
+    case TextDecoration::OutlineOnly:
+    case TextDecoration::OutlineOnlyThin: {
+        const bool thin = s.decoration == TextDecoration::OutlineThin || s.decoration == TextDecoration::OutlineOnlyThin;
+        s.outline = true;
+        s.outlineWidth = std::min(200.0, size * (thin ? kDecorationOutlineThin : kDecorationOutline));
+        s.fill = s.decoration == TextDecoration::Outline || s.decoration == TextDecoration::OutlineThin;
+        break;
+    }
+    }
+    s.shadowOffsetX = std::min(1000.0, s.shadowOffsetX);
+    s.shadowOffsetY = std::min(1000.0, s.shadowOffsetY);
+    return s;
+}
+
 bool hasSourceLength(ClipKind kind) noexcept
 {
     return kind == ClipKind::Video || kind == ClipKind::Audio;

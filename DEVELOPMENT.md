@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.27.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.28.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.27.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.28.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,19 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-20 文字の装飾 完了（0.28.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件（警告=エラーの設定） |
+| テスト | ✅ 298/298 成功、GPU の 2 件は環境なしでスキップ（追加 3 件：装飾の値、描画、保存・プロパティ） |
+| 互換性 | ✅ 形式 13 以前のテキストはカスタムとして開け、見た目は同じ（既存のテキストのテストすべて成功） |
+| AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、装飾・合成モード・キーフレーム・オブジェクトの UI テストで検出なし |
+| 表示確認 | ✅ 7 種の装飾の見本、プロパティ |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+
+**制限・未実装**：AviUtl の各装飾の太さ・ずらし量とは同じではない（docs/BLEND.md の値）
+
 
 ### 2026-12-19 合成モードとテキストの自動スクロール 完了（0.27.0、Windows 実機での確認を除く）
 | 項目 | 結果 |

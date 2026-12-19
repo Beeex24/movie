@@ -118,6 +118,7 @@ add_executable(destiny_ui_tests
     app/test_camera_ui.cpp
     app/test_motion_path_ui.cpp
     app/test_blend_ui.cpp
+    app/test_text_decoration_ui.cpp
     app/test_gizmo.cpp
     app/test_camera_export.cpp
     app/test_export.cpp

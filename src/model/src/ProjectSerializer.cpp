@@ -307,7 +307,9 @@ json textStyleToJson(const TextStyle& s)
             {"background", s.background},
             {"backgroundColor", colorToString(s.backgroundColor)},
             {"backgroundPadding", s.backgroundPadding},
-            {"autoScroll", s.autoScroll}};
+            {"autoScroll", s.autoScroll},
+            {"decoration", toString(s.decoration)},
+            {"fill", s.fill}};
 }
 
 TextStyle textStyleFromJson(const json& j)
@@ -335,6 +337,12 @@ TextStyle textStyleFromJson(const json& j)
     s.backgroundColor = colorFromJson(j, "backgroundColor", d.backgroundColor);
     s.backgroundPadding = j.value("backgroundPadding", d.backgroundPadding);
     s.autoScroll = j.value("autoScroll", d.autoScroll);
+    const auto decoration = textDecorationFromString(j.value("decoration", std::string("custom")));
+    if (!decoration) {
+        fail("不明な文字の装飾です");
+    }
+    s.decoration = *decoration;
+    s.fill = j.value("fill", d.fill);
     return s;
 }
 
@@ -717,6 +725,9 @@ void migrate_11_to_12(json& /*doc*/) {}
 /// v12 -> v13: clips gained "blendMode" (合成モード; missing = normal) and
 /// text styles "autoScroll" (missing = off). Nothing to convert.
 void migrate_12_to_13(json& /*doc*/) {}
+/// v13 -> v14: text styles gained "decoration" (文字の装飾; missing =
+/// custom, the values as they are) and "fill" (missing = true).
+void migrate_13_to_14(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -737,6 +748,7 @@ void migrate(json& doc)
         case 10: migrate_10_to_11(doc); break;
         case 11: migrate_11_to_12(doc); break;
         case 12: migrate_12_to_13(doc); break;
+        case 13: migrate_13_to_14(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;
