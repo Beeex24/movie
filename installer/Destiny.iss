@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for the Windows installer of Destiny.
 ;
-; Build (after `cmake --install build/windows-msvc-release --prefix dist/Destiny`):
+; Build (after `cmake --install build/windows-msvc-release --prefix <absolute path>\dist\Destiny`):
 ;   iscc /DAppVersion=0.25.0 installer\Destiny.iss
 ; Output: dist\installer\Destiny-<version>-setup-x64.exe
 ;

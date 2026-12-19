@@ -36,7 +36,7 @@ PATHにある必要がある（`set PATH=%QT_ROOT%\bin;%PATH%`）。
 ```bat
 cmake --preset windows-msvc-release
 cmake --build --preset windows-msvc-release
-cmake --install build\windows-msvc-release --prefix dist\Destiny
+cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 ```
 `windeployqt` 相当の処理（Qt DLL・プラグイン・翻訳のコピー）、FFmpeg DLL と `licenses\`（ライセンス表記）の同梱が行われる。
 
@@ -46,7 +46,7 @@ cmake --install build\windows-msvc-release --prefix dist\Destiny
 ```bat
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
-cmake --install build\windows-msvc-release --prefix dist\Destiny
+cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.25.0 installer\Destiny.iss
 ```
 `dist\installer\Destiny-0.25.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、

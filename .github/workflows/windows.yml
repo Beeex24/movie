@@ -50,7 +50,8 @@ jobs:
         run: ctest --test-dir build/windows-msvc-release --output-on-failure
 
       - name: Package (windeployqt via CMake install)
-        run: cmake --install build/windows-msvc-release --prefix dist/Destiny
+        # The prefix must be absolute (Qt's deployment refuses a relative one).
+        run: cmake --install build/windows-msvc-release --prefix "${{ github.workspace }}/dist/Destiny"
 
       - name: License texts (Qt LGPL-3.0 refers to GPL-3.0; FFmpeg LGPL-2.1)
         shell: pwsh

@@ -120,6 +120,9 @@ endif()
 # --- Install / deploy ----------------------------------------------------------
 install(TARGETS destiny RUNTIME DESTINATION .)
 if(WIN32)
+    # Destiny.exe sits at the top of the installed folder (not in bin\): Qt's
+    # deployment puts the Qt DLLs and qt.conf next to it, and plugins\ below.
+    set(CMAKE_INSTALL_BINDIR ".")
     qt_generate_deploy_app_script(TARGET destiny
         OUTPUT_SCRIPT _destiny_deploy_script
         NO_UNSUPPORTED_PLATFORM_ERROR)
