@@ -121,7 +121,8 @@ endif()
 install(TARGETS destiny RUNTIME DESTINATION .)
 if(WIN32)
     # Destiny.exe sits at the top of the installed folder (not in bin\): the
-    # Qt DLLs and qt.conf go next to it, plugins\ and translations\ below.
+    # Qt DLLs and qt.conf go next to it, plugins\ below (translations\ is
+    # Qt's default for QT_DEPLOY_TRANSLATIONS_DIR).
     # (qt_generate_deploy_app_script would put the DLLs into bin\, where
     # Destiny.exe cannot find them.) The Visual C++ runtime is installed
     # app-locally below, so windeployqt's vc_redist installer is left out.
@@ -133,7 +134,6 @@ qt_deploy_runtime_dependencies(
     BIN_DIR .
     LIB_DIR .
     PLUGINS_DIR plugins
-    TRANSLATIONS_DIR translations
     DEPLOY_TOOL_OPTIONS --no-compiler-runtime
 )")
     install(SCRIPT ${_destiny_deploy_script})
