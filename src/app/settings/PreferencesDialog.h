@@ -5,6 +5,8 @@
 #include <QDialog>
 
 class QKeySequenceEdit;
+class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -22,7 +24,9 @@ class PreferencesDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    PreferencesDialog(const Preferences& current, const ActionManager& actions, QWidget* parent = nullptr);
+    /// `gpuStatus`: what the GPU check found (shown under the GPU option).
+    PreferencesDialog(const Preferences& current, const ActionManager& actions, QWidget* parent = nullptr,
+                      const QString& gpuStatus = {});
 
     /// The edited preferences (only changed shortcuts are stored as overrides).
     [[nodiscard]] Preferences preferences() const;
@@ -34,6 +38,7 @@ public:
 private:
     QWidget* buildGeneralPage();
     QWidget* buildShortcutPage();
+    QWidget* buildRenderPage(const QString& gpuStatus);
     void refreshShortcuts();
     [[nodiscard]] QString selectedId() const;
 
@@ -43,6 +48,9 @@ private:
 
     QSpinBox* m_autosave = nullptr;
     QSpinBox* m_backups = nullptr;
+    QComboBox* m_quality = nullptr;
+    QSpinBox* m_cache = nullptr;
+    QCheckBox* m_gpu = nullptr;
     QTreeWidget* m_tree = nullptr;
     QKeySequenceEdit* m_keyEdit = nullptr;
     QLabel* m_conflictLabel = nullptr;

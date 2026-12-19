@@ -10,6 +10,11 @@ TrackKind trackKindFor(ClipKind kind) noexcept
     return kind == ClipKind::Audio ? TrackKind::Audio : TrackKind::Video;
 }
 
+bool isVisual(ClipKind kind) noexcept
+{
+    return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Text;
+}
+
 bool hasSourceLength(ClipKind kind) noexcept
 {
     return kind == ClipKind::Video || kind == ClipKind::Audio;
@@ -164,6 +169,7 @@ const char* toString(ClipKind kind) noexcept
     case ClipKind::Audio: return "audio";
     case ClipKind::Image: return "image";
     case ClipKind::Text: return "text";
+    case ClipKind::Camera: return "camera";
     }
     return "video";
 }
@@ -181,7 +187,7 @@ std::optional<TrackKind> trackKindFromString(std::string_view s) noexcept
 
 std::optional<ClipKind> clipKindFromString(std::string_view s) noexcept
 {
-    for (auto k : {ClipKind::Video, ClipKind::Audio, ClipKind::Image, ClipKind::Text}) {
+    for (auto k : {ClipKind::Video, ClipKind::Audio, ClipKind::Image, ClipKind::Text, ClipKind::Camera}) {
         if (s == toString(k)) {
             return k;
         }

@@ -55,10 +55,18 @@ catch_discover_tests(destiny_media_tests PROPERTIES SKIP_RETURN_CODE 4)
 
 add_executable(destiny_render_tests
     render/test_audio_plan.cpp
+    render/test_blur_effects.cpp
+    render/test_color_effects.cpp
     render/test_effects.cpp
+    render/test_staging_effects.cpp
+    render/test_light_effects.cpp
+    render/test_transform_effects.cpp
     render/test_keyframe_render.cpp
     render/test_parallel.cpp
+    render/test_space3d.cpp
+    render/test_space3d_stability.cpp
     render/test_frame_plan.cpp
+    support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_render_tests PRIVATE Destiny::render Catch2::Catch2WithMain)
 destiny_set_warnings(destiny_render_tests)
@@ -66,14 +74,20 @@ catch_discover_tests(destiny_render_tests)
 
 add_executable(destiny_model_tests
     model/test_backup.cpp
+    model/test_effect_system.cpp
     model/test_effects.cpp
     model/test_history.cpp
     model/test_keyframes.cpp
     model/test_media_library.cpp
     model/test_project_serializer.cpp
     model/test_timeline_edit.cpp
+    model/test_extended_drawing.cpp
+    model/test_camera_object.cpp
+    model/test_camera_targets.cpp
+    model/test_camera_animation.cpp
+    support/RegisterEffects.cpp
 )
-target_link_libraries(destiny_model_tests PRIVATE Destiny::model Catch2::Catch2WithMain)
+target_link_libraries(destiny_model_tests PRIVATE Destiny::model Destiny::render Catch2::Catch2WithMain)
 destiny_set_warnings(destiny_model_tests)
 catch_discover_tests(destiny_model_tests)
 
@@ -85,10 +99,20 @@ add_executable(destiny_ui_tests
     app/test_preview_ui.cpp
     app/test_object_ui.cpp
     app/test_audio_ui.cpp
+    app/test_blur_ui.cpp
+    app/test_effect_system_ui.cpp
     app/test_effects_ui.cpp
+    app/test_render_quality_ui.cpp
+    app/test_gpu_effects.cpp
+    app/test_transition_ui.cpp
     app/test_keyframes_ui.cpp
+    app/test_extended_ui.cpp
+    app/test_camera_ui.cpp
+    app/test_gizmo.cpp
+    app/test_camera_export.cpp
     app/test_export.cpp
     app/test_project_safety.cpp
+    support/RegisterEffects.cpp
 )
 target_compile_definitions(destiny_ui_tests PRIVATE DESTINY_TEST_MEDIA_DIR="${DESTINY_TEST_MEDIA_DIR}")
 target_link_libraries(destiny_ui_tests PRIVATE Destiny::ui Catch2::Catch2)
@@ -100,6 +124,15 @@ catch_discover_tests(destiny_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=of
 add_test(NAME app_smoke_test COMMAND destiny --smoke-test)
 # offscreen works on Windows and Linux CI runners without a desktop session.
 set_tests_properties(app_smoke_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DESTINY_AUDIO_BACKEND=null")
+
+# GPU effects need OpenGL: the offscreen platform has none, so on Linux run
+# them once more on a virtual X display (Mesa) when xvfb-run is installed.
+find_program(XVFB_RUN xvfb-run)
+if(XVFB_RUN AND UNIX AND NOT APPLE)
+    add_test(NAME gpu_effects_xvfb
+             COMMAND ${XVFB_RUN} -a env QT_QPA_PLATFORM=xcb $<TARGET_FILE:destiny_ui_tests> "[gpu]")
+    set_tests_properties(gpu_effects_xvfb PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 600)
+endif()
 
 # Benchmark tool (built, not run by ctest): destiny_bench_preview <video> [frames]
 add_executable(destiny_bench_preview bench/bench_preview.cpp)

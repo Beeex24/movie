@@ -81,6 +81,16 @@ public:
 
     /// Generations of backups kept when saving over an existing file (0 = off).
     void setBackupCount(int count) { m_backupCount = count; }
+
+    /// How the preview draws (from the preferences).
+    struct RenderSettings {
+        enum class Quality { Full, DraftWhilePlaying, Draft };
+        Quality previewQuality = Quality::DraftWhilePlaying; ///< heavy effects lighter (never for export)
+        std::size_t effectCacheBytes = 256u * 1024u * 1024u; ///< preview effect results kept (0 = off)
+        friend bool operator==(const RenderSettings&, const RenderSettings&) = default;
+    };
+    [[nodiscard]] const RenderSettings& renderSettings() const noexcept { return m_renderSettings; }
+    void setRenderSettings(const RenderSettings& settings);
     [[nodiscard]] int backupCount() const noexcept { return m_backupCount; }
 
     /// Opens an autosaved copy as the unsaved state of `originalPath` (may be
@@ -99,6 +109,8 @@ signals:
     void projectReplaced();
     /// Resolution / frame rate changed (also on undo/redo and load).
     void settingsChanged();
+    /// Preview quality or cache size changed (preferences).
+    void renderSettingsChanged();
 
 private:
     void afterProjectReplaced();
@@ -109,6 +121,7 @@ private:
     model::History m_history;
     QString m_projectPath;
     int m_backupCount = 5;
+    RenderSettings m_renderSettings;
     std::unique_ptr<ThumbnailCache> m_thumbnails;
     std::unique_ptr<WaveformCache> m_waveforms;
     std::unique_ptr<MediaLibraryModel> m_libraryModel;

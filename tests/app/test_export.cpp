@@ -26,6 +26,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <tuple>
+
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -128,6 +130,17 @@ TEST_CASE("export: the file shows what the preview renders, with sound", "[expor
         auto r = model::edit::setKeyframe(tl, textId, model::param::kX, {0, -600.0, model::Interpolation::Linear});
         return r ? model::edit::setKeyframe(tl, textId, model::param::kX, {59, 600.0, model::Interpolation::Linear}) : r;
     }));
+    // Colour effects (effect phase 2) on the video: the export uses the same processing.
+    const auto videoId = s.timeline().tracks[0].clips[0].id;
+    for (auto [type, key, value] : {std::tuple{model::effect_type::kColor, "temperature", 60.0},
+                                    std::tuple{model::effect_type::kColorShift, "strength", 150.0},
+                                    std::tuple{model::effect_type::kInvert, "strength", 40.0}}) {
+        model::Effect e = model::makeEffect(*model::findEffectInfo(type));
+        e.params[key] = value;
+        REQUIRE(s.editTimeline(QStringLiteral("fx"), [&](model::Timeline& tl) {
+            return model::edit::addEffect(tl, videoId, e, tl.findClip(videoId)->effects.size());
+        }));
+    }
     const std::int64_t length = exportLength(s.project());
     REQUIRE(length >= 60);
 

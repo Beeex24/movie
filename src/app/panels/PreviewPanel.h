@@ -9,6 +9,7 @@ namespace destiny::ui {
 
 class ActionManager;
 class AppSession;
+class PreviewInteraction;
 class PreviewPresenter;
 class PreviewView;
 
@@ -23,10 +24,12 @@ public:
 
     [[nodiscard]] PreviewPresenter& presenter() noexcept { return *m_presenter; }
     [[nodiscard]] PreviewView& view() noexcept { return *m_view; }
+    [[nodiscard]] PreviewInteraction& interaction() noexcept { return *m_interaction; }
 
 private:
     PreviewPresenter* m_presenter = nullptr;
     PreviewView* m_view = nullptr;
+    PreviewInteraction* m_interaction = nullptr;
     QLabel* m_stats = nullptr;
     QComboBox* m_quality = nullptr;
 };

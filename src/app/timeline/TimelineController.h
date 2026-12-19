@@ -68,6 +68,8 @@ public:
     bool paste();
     [[nodiscard]] bool hasClipboard() const noexcept { return !m_clipboard.empty(); }
     bool addTextClip(const model::TrackId& track, std::int64_t frame);
+    /// A camera control object (default camera settings) on a video track.
+    bool addCameraClip(const model::TrackId& track, std::int64_t frame);
 
     bool addTrack(model::TrackKind kind, std::size_t index);
     bool removeTrack(const model::TrackId& id);

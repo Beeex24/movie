@@ -209,6 +209,11 @@ void drawGlyph(QPainter& p, IconId id, const QColor& c)
         strokePath(p, line(16, 8, 16, 16), c);
         strokePath(p, line(20, 10.5, 20, 13.5), c);
         break;
+    case IconId::Camera: {
+        strokePath(p, roundRect(3, 7, 13, 11, 2), c);
+        strokePath(p, poly({{16, 10.5}, {21, 7.5}, {21, 17.5}, {16, 14.5}}, true), c);
+        break;
+    }
     case IconId::Image: {
         strokePath(p, roundRect(3.5, 5, 17, 14, 2), c);
         strokePath(p, poly({{3.5, 16}, {9, 11}, {13, 15}, {15.5, 12.5}, {20.5, 17}}, false), c);
@@ -295,6 +300,43 @@ void drawGlyph(QPainter& p, IconId id, const QColor& c)
         strokePath(p, line(10.5, 10.5, 10.5, 16.5), c);
         strokePath(p, line(13.5, 10.5, 13.5, 16.5), c);
         break;
+    case IconId::Duplicate:
+        strokePath(p, roundRect(8.5, 8.5, 11, 11, 2), c);
+        strokePath(p, poly({{15.5, 8.5}, {15.5, 4.5}, {4.5, 4.5}, {4.5, 15.5}, {8.5, 15.5}}, false), c);
+        break;
+    case IconId::Reset: {
+        QPainterPath arc;
+        arc.arcMoveTo(QRectF(5, 5, 14, 14), 120);
+        arc.arcTo(QRectF(5, 5, 14, 14), 120, -300);
+        strokePath(p, arc, c);
+        strokePath(p, poly({{4.5, 4.5}, {8.5, 6.5}, {6, 10}}, false), c);
+        break;
+    }
+    case IconId::More:
+    case IconId::Grip: {
+        QPainterPath dots;
+        const bool grip = id == IconId::Grip;
+        for (int i = 0; i < 3; ++i) {
+            const qreal y = 6 + 6 * i;
+            if (grip) {
+                dots.addEllipse(QPointF(9, y), 1.4, 1.4);
+                dots.addEllipse(QPointF(15, y), 1.4, 1.4);
+            } else {
+                dots.addEllipse(QPointF(12, y), 1.6, 1.6);
+            }
+        }
+        fillPath(p, dots, c);
+        break;
+    }
+    case IconId::ChevronRight: strokePath(p, poly({{9.5, 6}, {15.5, 12}, {9.5, 18}}, false), c); break;
+    case IconId::ChevronDown: strokePath(p, poly({{6, 9.5}, {12, 15.5}, {18, 9.5}}, false), c); break;
+    case IconId::Search: {
+        QPainterPath lens;
+        lens.addEllipse(QPointF(10.5, 10.5), 5.5, 5.5);
+        strokePath(p, lens, c);
+        strokePath(p, line(14.5, 14.5, 19.5, 19.5), c);
+        break;
+    }
     case IconId::Count_: break;
     }
 }

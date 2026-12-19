@@ -1,6 +1,7 @@
 #include "destiny/model/TimelineEdit.h"
 
 #include "destiny/model/Animate.h"
+#include "EditDetail.h"
 
 #include "destiny/core/MulDiv.h"
 
@@ -105,6 +106,9 @@ void clampFades(Clip& c)
 {
     c.fade.inFrames = std::clamp<std::int64_t>(c.fade.inFrames, 0, c.duration);
     c.fade.outFrames = std::clamp<std::int64_t>(c.fade.outFrames, 0, c.duration - c.fade.inFrames);
+    if (c.transitionIn) { // a shortened clip keeps its シーンチェンジ, at most as long as the clip
+        c.transitionIn->duration = std::clamp<std::int64_t>(c.transitionIn->duration, 1, c.duration);
+    }
 }
 
 /// Replaces link ids that only one clip carries (its partner is gone).
@@ -320,6 +324,7 @@ EditResult splitClips(Timeline& tl, const std::vector<ClipId>& ids, std::int64_t
             right.id = Uuid::generate();
             right.start = frame;
             right.duration = c.end() - frame;
+            right.transitionIn.reset(); // the cut inside a clip has no シーンチェンジ
             shiftKeyframes(right, -(frame - c.start));
             if (hasSourceLength(c.kind)) {
                 const auto offset = framesToTime(frame - c.start, ctx.frameRate);
@@ -446,8 +451,10 @@ bool finite(double v)
     return std::isfinite(v);
 }
 
-/// Locates a modifiable clip or explains why not.
-EditResult modifiableClip(Timeline& tl, const ClipId& id, Clip** out)
+} // namespace
+
+/// Locates a modifiable clip or explains why not (shared with EffectEdit.cpp).
+EditResult detail::modifiableClip(Timeline& tl, const ClipId& id, Clip** out)
 {
     const auto loc = tl.locate(id);
     if (!loc) {
@@ -461,7 +468,7 @@ EditResult modifiableClip(Timeline& tl, const ClipId& id, Clip** out)
     return EditResult::success();
 }
 
-} // namespace
+using detail::modifiableClip;
 
 EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& t)
 {
@@ -469,20 +476,92 @@ EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& t)
     if (auto r = modifiableClip(tl, id, &c); !r) {
         return r;
     }
-    if (c->kind == ClipKind::Audio) {
-        return EditResult::failure("音声クリップには配置の設定がありません");
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトには配置の設定がありません");
     }
-    if (!finite(t.x) || !finite(t.y) || !finite(t.rotation) || !finite(t.scaleX) || !finite(t.scaleY) ||
-        std::abs(t.x) > 1e6 || std::abs(t.y) > 1e6 || std::abs(t.rotation) > 1e6) {
-        return EditResult::failure("数値が範囲外です");
-    }
-    if (t.scaleX <= 0.0 || t.scaleY <= 0.0 || t.scaleX > 100.0 || t.scaleY > 100.0) {
-        return EditResult::failure("拡大率は 0% より大きく 10000% 以下にしてください");
-    }
-    if (!(t.opacity >= 0.0 && t.opacity <= 1.0)) {
-        return EditResult::failure("透明度は 0〜100% で指定してください");
+    if (auto err = checkTransform(t); !err.empty()) {
+        return EditResult::failure(err);
     }
     c->transform = t;
+    return EditResult::success();
+}
+
+std::string checkTransform(const Transform& t)
+{
+    for (double v : {t.x, t.y, t.z, t.rotation, t.rotationX, t.rotationY, t.anchorX, t.anchorY, t.anchorZ}) {
+        if (!finite(v) || std::abs(v) > 1e6) {
+            return "数値が範囲外です";
+        }
+    }
+    for (double s : {t.scaleX, t.scaleY, t.scaleZ}) {
+        if (!finite(s) || s <= 0.0 || s > 100.0) {
+            return "拡大率は 0% より大きく 10000% 以下にしてください";
+        }
+    }
+    if (!(t.opacity >= 0.0 && t.opacity <= 1.0)) {
+        return "透明度は 0〜100% で指定してください";
+    }
+    return {};
+}
+
+EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトには描画方式の設定がありません");
+    }
+    c->renderMode = mode;
+    return EditResult::success();
+}
+
+std::string checkCamera(const CameraSettings& c)
+{
+    for (double v : {c.x, c.y, c.z, c.rotationX, c.rotationY, c.rotationZ, c.targetX, c.targetY, c.targetZ}) {
+        if (!finite(v) || std::abs(v) > 1e6) {
+            return "数値が範囲外です";
+        }
+    }
+    if (!finite(c.focalLength) || c.focalLength < kMinFocalLength || c.focalLength > kMaxFocalLength) {
+        return "焦点距離は 1〜100000 px で指定してください";
+    }
+    if (!finite(c.zoom) || c.zoom < kMinCameraZoom || c.zoom > kMaxCameraZoom) {
+        return "ズームは 1%〜10000% で指定してください";
+    }
+    if (c.targetLayers < 0 || c.targetLayers > kMaxCameraTargetLayers) {
+        return "対象レイヤー数は 0〜1000 で指定してください";
+    }
+    return {};
+}
+
+EditResult setCameraExcluded(Timeline& tl, const ClipId& id, bool excluded)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトはカメラで撮影されません");
+    }
+    c->cameraExcluded = excluded;
+    return EditResult::success();
+}
+
+EditResult setCamera(Timeline& tl, const ClipId& id, const CameraSettings& camera)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (c->kind != ClipKind::Camera) {
+        return EditResult::failure("カメラ制御のオブジェクトではありません");
+    }
+    if (auto err = checkCamera(camera); !err.empty()) {
+        return EditResult::failure(err);
+    }
+    c->camera = camera;
     return EditResult::success();
 }
 
@@ -549,134 +628,6 @@ EditResult setClipEnabled(Timeline& tl, const ClipId& id, bool enabled)
         return r;
     }
     c->enabled = enabled;
-    return EditResult::success();
-}
-
-namespace {
-
-EditResult findEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId, Clip** clip, std::size_t* index)
-{
-    if (auto r = modifiableClip(tl, clipId, clip); !r) {
-        return r;
-    }
-    auto& effects = (*clip)->effects;
-    const auto it = std::find_if(effects.begin(), effects.end(), [&](const Effect& e) { return e.id == effectId; });
-    if (it == effects.end()) {
-        return EditResult::failure("エフェクトが見つかりません");
-    }
-    *index = static_cast<std::size_t>(it - effects.begin());
-    return EditResult::success();
-}
-
-EditResult checkParam(const EffectParamInfo& p, double value)
-{
-    if (!finite(value) || value < p.min || value > p.max) {
-        return EditResult::failure(p.label + " が範囲外です");
-    }
-    if (p.type == EffectParamType::Bool && value != 0.0 && value != 1.0) {
-        return EditResult::failure(p.label + " が範囲外です");
-    }
-    return EditResult::success();
-}
-
-} // namespace
-
-EditResult addEffect(Timeline& tl, const ClipId& clipId, Effect effect, std::size_t index)
-{
-    Clip* c = nullptr;
-    if (auto r = modifiableClip(tl, clipId, &c); !r) {
-        return r;
-    }
-    const EffectInfo* info = findEffectInfo(effect.type);
-    if (!info) {
-        return EditResult::failure("不明なエフェクトです");
-    }
-    if (!info->appliesTo(c->kind)) {
-        return EditResult::failure(info->target == EffectTarget::Audio ? "音声クリップにだけ追加できるエフェクトです"
-                                                                        : "映像・画像・テキストにだけ追加できるエフェクトです");
-    }
-    if (effect.id.isNull()) {
-        return EditResult::failure("エフェクトIDが空です");
-    }
-    for (const auto& e : c->effects) {
-        if (e.id == effect.id) {
-            return EditResult::failure("エフェクトIDが重複しています");
-        }
-    }
-    for (const auto& p : info->params) {
-        const auto it = effect.params.find(p.key);
-        if (it == effect.params.end()) {
-            effect.params[p.key] = p.defaultValue;
-        } else if (auto r = checkParam(p, it->second); !r) {
-            return r;
-        }
-    }
-    effect.version = info->version;
-    index = std::min(index, c->effects.size());
-    c->effects.insert(c->effects.begin() + static_cast<std::ptrdiff_t>(index), std::move(effect));
-    return EditResult::success();
-}
-
-EditResult removeEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId)
-{
-    Clip* c = nullptr;
-    std::size_t i = 0;
-    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
-        return r;
-    }
-    c->effects.erase(c->effects.begin() + static_cast<std::ptrdiff_t>(i));
-    return EditResult::success();
-}
-
-EditResult moveEffect(Timeline& tl, const ClipId& clipId, const EffectId& effectId, std::size_t newIndex)
-{
-    Clip* c = nullptr;
-    std::size_t i = 0;
-    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
-        return r;
-    }
-    newIndex = std::min(newIndex, c->effects.size() - 1);
-    if (newIndex == i) {
-        return EditResult::success();
-    }
-    Effect moving = std::move(c->effects[i]);
-    c->effects.erase(c->effects.begin() + static_cast<std::ptrdiff_t>(i));
-    c->effects.insert(c->effects.begin() + static_cast<std::ptrdiff_t>(newIndex), std::move(moving));
-    return EditResult::success();
-}
-
-EditResult setEffectEnabled(Timeline& tl, const ClipId& clipId, const EffectId& effectId, bool enabled)
-{
-    Clip* c = nullptr;
-    std::size_t i = 0;
-    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
-        return r;
-    }
-    c->effects[i].enabled = enabled;
-    return EditResult::success();
-}
-
-EditResult setEffectParam(Timeline& tl, const ClipId& clipId, const EffectId& effectId, const std::string& key,
-                          double value)
-{
-    Clip* c = nullptr;
-    std::size_t i = 0;
-    if (auto r = findEffect(tl, clipId, effectId, &c, &i); !r) {
-        return r;
-    }
-    Effect& e = c->effects[i];
-    const EffectInfo* info = findEffectInfo(e.type);
-    if (!info) {
-        return EditResult::failure("不明なエフェクトのため変更できません");
-    }
-    const EffectParamInfo* p = info->param(key);
-    if (!p) {
-        return EditResult::failure("不明なパラメータです");
-    }
-    if (auto r = checkParam(*p, value); !r) {
-        return r;
-    }
-    e.params[key] = value;
     return EditResult::success();
 }
 
@@ -911,7 +862,8 @@ EditResult validateTimeline(const Timeline& tl)
             auto validKeys = [](const std::map<std::string, Animation>& m) {
                 for (const auto& [path, a] : m) {
                     for (std::size_t i = 0; i < a.keys.size(); ++i) {
-                        if (!std::isfinite(a.keys[i].value) || (i > 0 && a.keys[i - 1].frame >= a.keys[i].frame)) {
+                        if (!std::isfinite(a.keys[i].value) || !validBezier(a.keys[i].bezier) ||
+                            (i > 0 && a.keys[i - 1].frame >= a.keys[i].frame)) {
                             return false;
                         }
                     }
@@ -924,6 +876,26 @@ EditResult validateTimeline(const Timeline& tl)
             }
             if (!keysOk) {
                 return EditResult::failure("キーフレームの並びか値が不正です");
+            }
+            if (isVisual(c.kind)) {
+                if (auto err = edit::checkTransform(c.transform); !err.empty()) {
+                    return EditResult::failure("配置の値が不正です：" + err);
+                }
+            }
+            if (c.kind == ClipKind::Camera) {
+                if (auto err = edit::checkCamera(c.camera); !err.empty()) {
+                    return EditResult::failure("カメラ制御の値が不正です：" + err);
+                }
+            }
+            if (c.transitionIn) {
+                const Transition& tr = *c.transitionIn;
+                if (!isVisual(c.kind) || tr.duration < 1 || tr.effect.id.isNull()) {
+                    return EditResult::failure("シーンチェンジの設定が不正です");
+                }
+                const EffectInfo* info = findEffectInfo(tr.effect.type);
+                if (info && info->target != EffectTarget::Transition) {
+                    return EditResult::failure("シーンチェンジにエフェクトが設定されています");
+                }
             }
             std::unordered_set<EffectId> effectIds;
             for (const auto& e : c.effects) {

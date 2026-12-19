@@ -13,6 +13,8 @@ namespace destiny::model {
 /// serves all of them (and later plugin-declared values):
 ///   "transform.x", "transform.y", "transform.scaleX", "transform.scaleY",
 ///   "transform.rotation", "transform.opacity", "volume",
+///   "transform.z", "transform.rotationX", "transform.rotationY",
+///   "transform.scaleZ", "transform.anchorX/Y/Z" (extended drawing),
 ///   "effect.<effect id>.<parameter key>"
 /// Clip values are stored in Clip::animations, effect parameters in
 /// Effect::animations (keyed by parameter key). The plain value
@@ -24,6 +26,26 @@ inline constexpr const char* kScaleX = "transform.scaleX";
 inline constexpr const char* kScaleY = "transform.scaleY";
 inline constexpr const char* kRotation = "transform.rotation";
 inline constexpr const char* kOpacity = "transform.opacity";
+// Extended (3D) drawing only.
+inline constexpr const char* kZ = "transform.z";
+inline constexpr const char* kRotationX = "transform.rotationX";
+inline constexpr const char* kRotationY = "transform.rotationY";
+inline constexpr const char* kScaleZ = "transform.scaleZ";
+inline constexpr const char* kAnchorX = "transform.anchorX";
+inline constexpr const char* kAnchorY = "transform.anchorY";
+inline constexpr const char* kAnchorZ = "transform.anchorZ";
+// Camera control objects.
+inline constexpr const char* kCameraX = "camera.x";
+inline constexpr const char* kCameraY = "camera.y";
+inline constexpr const char* kCameraZ = "camera.z";
+inline constexpr const char* kCameraRotationX = "camera.rotationX";
+inline constexpr const char* kCameraRotationY = "camera.rotationY";
+inline constexpr const char* kCameraRotationZ = "camera.rotationZ";
+inline constexpr const char* kCameraZoom = "camera.zoom";
+inline constexpr const char* kCameraFocalLength = "camera.focalLength"; ///< the angle of view is animated through it
+inline constexpr const char* kCameraTargetX = "camera.targetX";
+inline constexpr const char* kCameraTargetY = "camera.targetY";
+inline constexpr const char* kCameraTargetZ = "camera.targetZ";
 inline constexpr const char* kVolume = "volume";
 [[nodiscard]] std::string effect(const EffectId& effect, std::string_view key);
 } // namespace param
@@ -37,7 +59,11 @@ struct AnimatableInfo {
     bool minExclusive = false; ///< scale must stay above 0
 };
 
-/// Paths that can be animated on this clip (placement for visual objects,
+/// True for the placement values that only extended (3D) drawing uses.
+[[nodiscard]] bool isExtendedOnly(std::string_view path) noexcept;
+
+/// Paths that can be animated on this clip (placement for visual objects
+/// — the 3D values only while the clip uses extended drawing —,
 /// volume for audio, and every numeric parameter of its known effects).
 [[nodiscard]] std::vector<AnimatableInfo> animatableValues(const Clip& clip);
 [[nodiscard]] std::optional<AnimatableInfo> animatableInfo(const Clip& clip, std::string_view path);
@@ -49,6 +75,10 @@ struct AnimatableInfo {
 
 /// Evaluated placement / volume / effect at a clip-relative frame.
 [[nodiscard]] Transform transformAt(const Clip& clip, double localFrame);
+/// Evaluated camera settings of a camera control object (keyframes of
+/// "camera.*" over Clip::camera; "注視点を見る" and the target layer count
+/// are not animated).
+[[nodiscard]] CameraSettings cameraSettingsAt(const Clip& clip, double localFrame);
 [[nodiscard]] double volumeAt(const Clip& clip, double localFrame);
 [[nodiscard]] Effect effectAt(const Effect& effect, double localFrame);
 
@@ -77,6 +107,12 @@ EditResult setValueAt(Timeline& tl, const ClipId& clip, const std::string& path,
                       double value);
 /// setValueAt for every placement value that differs from transformAt(localFrame).
 EditResult applyTransformAt(Timeline& tl, const ClipId& clip, std::int64_t localFrame, const Transform& transform);
+/// The same for camera settings (cameraSettingsAt); the values that cannot
+/// be animated are set directly. The result must pass checkCamera.
+EditResult applyCameraAt(Timeline& tl, const ClipId& clip, std::int64_t localFrame, const CameraSettings& camera);
+/// Sets the curve of a keyframe to Bezier with the given control points.
+EditResult setKeyframeBezier(Timeline& tl, const ClipId& clip, const std::string& path, std::int64_t frame,
+                             const BezierHandles& handles);
 
 } // namespace edit
 

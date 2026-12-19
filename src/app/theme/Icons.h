@@ -54,6 +54,14 @@ enum class IconId {
     ArrowUp,
     ArrowDown,
     Trash,
+    Duplicate,
+    Reset,
+    More,
+    Grip,
+    ChevronRight,
+    ChevronDown,
+    Search,
+    Camera,
     Count_ // keep last
 };
 

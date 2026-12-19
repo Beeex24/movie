@@ -4,6 +4,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -93,6 +94,7 @@ struct Batch {
     std::function<void(int, int)> fn; ///< a copy: late pool tasks never refer to the caller's stack
     std::mutex mutex;
     std::condition_variable finished;
+    std::exception_ptr error; ///< first exception thrown by fn (guarded by mutex)
 };
 
 void runChunks(Batch& b)
@@ -107,7 +109,16 @@ void runChunks(Batch& b)
         }
         const int begin = static_cast<int>(static_cast<long long>(b.count) * c / b.chunks);
         const int end = static_cast<int>(static_cast<long long>(b.count) * (c + 1) / b.chunks);
-        fn(begin, end);
+        try {
+            fn(begin, end);
+        } catch (...) {
+            // Never let an exception escape a pool thread (that would end the
+            // program): keep it and rethrow it on the calling thread.
+            const std::lock_guard lock(b.mutex);
+            if (!b.error) {
+                b.error = std::current_exception();
+            }
+        }
         if (b.done.fetch_add(1) + 1 == b.chunks) {
             const std::lock_guard lock(b.mutex);
             b.finished.notify_all();
@@ -150,6 +161,9 @@ void parallelFor(int count, int minChunk, const std::function<void(int, int)>& f
     runChunks(*batch);
     std::unique_lock lock(batch->mutex);
     batch->finished.wait(lock, [&] { return batch->done.load() == batch->chunks; });
+    if (batch->error) {
+        std::rethrow_exception(batch->error);
+    }
 }
 
 } // namespace destiny::render

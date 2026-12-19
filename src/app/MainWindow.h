@@ -2,6 +2,8 @@
 
 #include "settings/Preferences.h"
 
+#include <memory>
+
 #include <QMainWindow>
 
 #include <vector>
@@ -41,6 +43,8 @@ public:
     static constexpr int kMaxRecentFiles = 8;
     [[nodiscard]] const Preferences& preferences() const noexcept { return m_prefs; }
     [[nodiscard]] AutosaveController* autosave() const noexcept { return m_autosave; }
+    [[nodiscard]] const QString& gpuStatus() const noexcept { return m_gpuStatus; }
+    [[nodiscard]] bool gpuActive() const noexcept { return m_gpu != nullptr; }
     void saveLayout();
 
     // Project file commands (with dialogs). Return false if cancelled/failed.
@@ -70,6 +74,9 @@ private:
     bool m_needsDefaultSizes = false;
     Preferences m_prefs;
     AutosaveController* m_autosave = nullptr;
+    std::shared_ptr<class GlEffectBackend> m_gpu; ///< while "GPU" is on in the preferences
+    QString m_gpuStatus;                           ///< what the GPU check found (preferences dialog)
+    void applyGpu(bool enabled);
     QMenu* m_recentMenu = nullptr;
     void rebuildRecentMenu();
 

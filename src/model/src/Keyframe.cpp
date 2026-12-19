@@ -23,8 +23,48 @@ double ease(Interpolation interp, double t) noexcept
             const double u = -2.0 * t + 2.0;
             return 1.0 - u * u * u / 2.0;
         }
+    case Interpolation::Smooth: return t;
+    case Interpolation::Bezier: return bezierEase(kDefaultBezier, t);
     }
     return t;
+}
+
+bool validBezier(const BezierHandles& h) noexcept
+{
+    for (double v : h) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    return h[0] >= 0.0 && h[0] <= 1.0 && h[2] >= 0.0 && h[2] <= 1.0 && h[1] >= -2.0 && h[1] <= 3.0 &&
+           h[3] >= -2.0 && h[3] <= 3.0;
+}
+
+double bezierEase(const BezierHandles& h, double t) noexcept
+{
+    if (!(t > 0.0)) {
+        return 0.0;
+    }
+    if (t >= 1.0) {
+        return 1.0;
+    }
+    // Cubic Bezier through (0,0), (x1,y1), (x2,y2), (1,1): find the curve
+    // parameter s whose x is t (x is monotonic because x1, x2 are in [0, 1]),
+    // then return y(s).
+    auto coord = [](double a, double b, double s) {
+        const double u = 1.0 - s;
+        return 3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s;
+    };
+    double lo = 0.0, hi = 1.0, s = t;
+    for (int i = 0; i < 60; ++i) { // bisection: robust for any valid handles
+        s = (lo + hi) / 2.0;
+        if (coord(h[0], h[2], s) < t) {
+            lo = s;
+        } else {
+            hi = s;
+        }
+    }
+    return coord(h[1], h[3], (lo + hi) / 2.0);
 }
 
 double Animation::valueAt(double frame) const
@@ -45,6 +85,22 @@ double Animation::valueAt(double frame) const
     const Keyframe& a = *(it - 1);
     const double span = static_cast<double>(b.frame - a.frame);
     const double t = (frame - static_cast<double>(a.frame)) / span;
+    if (a.interp == Interpolation::Bezier) {
+        return a.value + (b.value - a.value) * bezierEase(a.bezier, t);
+    }
+    if (a.interp == Interpolation::Smooth) {
+        // Cubic Hermite with Catmull-Rom tangents (value per frame) from the
+        // neighbouring keyframes; at the ends, the slope of this segment.
+        const double slope = (b.value - a.value) / span;
+        const bool hasPrev = it - 1 != keys.begin();
+        const bool hasNext = it + 1 != keys.end();
+        const double ma = hasPrev ? (b.value - (it - 2)->value) / static_cast<double>(b.frame - (it - 2)->frame) : slope;
+        const double mb = hasNext ? ((it + 1)->value - a.value) / static_cast<double>((it + 1)->frame - a.frame) : slope;
+        const double t2 = t * t;
+        const double t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * a.value + (t3 - 2 * t2 + t) * span * ma + (-2 * t3 + 3 * t2) * b.value +
+               (t3 - t2) * span * mb;
+    }
     return a.value + (b.value - a.value) * ease(a.interp, t);
 }
 
@@ -112,6 +168,8 @@ const char* toString(Interpolation interp) noexcept
     case Interpolation::EaseIn: return "easeIn";
     case Interpolation::EaseOut: return "easeOut";
     case Interpolation::EaseInOut: return "easeInOut";
+    case Interpolation::Smooth: return "smooth";
+    case Interpolation::Bezier: return "bezier";
     }
     return "linear";
 }
@@ -119,7 +177,7 @@ const char* toString(Interpolation interp) noexcept
 std::optional<Interpolation> interpolationFromString(std::string_view s) noexcept
 {
     for (Interpolation i : {Interpolation::Linear, Interpolation::Hold, Interpolation::EaseIn, Interpolation::EaseOut,
-                            Interpolation::EaseInOut}) {
+                            Interpolation::EaseInOut, Interpolation::Smooth, Interpolation::Bezier}) {
         if (s == toString(i)) {
             return i;
         }

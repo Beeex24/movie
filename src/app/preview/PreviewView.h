@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QImage>
+#include <QColor>
 #include <QPolygonF>
+#include <QString>
 #include <QSize>
 #include <QTransform>
 
@@ -18,9 +20,21 @@ namespace destiny::ui {
 ///     when DESTINY_PREVIEW=raster is set (driver problems, remote desktop)
 /// Selection frames drawn over the picture, in canvas pixels.
 struct PreviewOverlay {
+    /// A coloured line in canvas pixels (3D gizmo arrows and rings).
+    struct Line {
+        QPolygonF points;
+        QColor color;
+        bool closed = false;
+        bool highlighted = false; ///< under the mouse / being dragged
+        bool arrowHead = false;   ///< move: arrow at the end; scale: square at the end
+        bool squareHead = false;
+    };
     std::vector<QPolygonF> outlines; ///< one rotated box per selected object
+    std::vector<Line> lines;
+    QString info; ///< a line of text shown at the top of the picture (camera mode)
     bool handles = false;            ///< draw scale/rotate handles on outlines[0]
     QPointF rotateHandle;            ///< canvas position of the rotate handle
+    std::vector<QPointF> points;     ///< effect points that can be dragged (e.g. a blur centre)
 };
 
 /// Geometry shared by painting and interaction: where the canvas is drawn

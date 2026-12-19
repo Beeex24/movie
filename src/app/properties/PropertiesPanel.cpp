@@ -1,5 +1,7 @@
 #include "PropertiesPanel.h"
 
+#include "CameraProperties.h"
+
 #include "AppSession.h"
 #include "PropertyWidgets.h"
 #include "keyframes/KeyframeButton.h"
@@ -9,6 +11,7 @@
 
 #include "destiny/core/Timecode.h"
 #include "destiny/model/Animate.h"
+#include "destiny/model/CameraTargets.h"
 #include "destiny/render/FramePlan.h"
 
 #include <QCheckBox>
@@ -29,6 +32,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <tuple>
 
 namespace destiny::ui {
 
@@ -112,11 +116,13 @@ PropertiesPanel::PropertiesPanel(AppSession& session, QWidget* parent) : QWidget
     v->addWidget(m_subtitle);
     v->addWidget(m_lockNote);
     buildTiming(host);
+    m_camera = new CameraProperties(session, host);
+    m_camera->hide();
     buildTransform(host);
     buildFade(host);
     buildAudio(host);
     buildText(host);
-    for (QGroupBox* g : {m_timing, m_transform, m_fade, m_audio, m_text}) {
+    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), m_transform, m_fade, m_audio, m_text}) {
         v->addWidget(g);
     }
     v->addStretch(1);
@@ -275,8 +281,31 @@ void PropertiesPanel::buildTransform(QWidget* host)
     m_height = named(makeSpin(m_transform, 1, 1000000, 0, 1, tr(" px")), "prop.height");
     m_rotation = named(makeSpin(m_transform, -36000, 36000, 1, 1, QStringLiteral(" °")), "prop.rotation");
     m_opacity = named(makeSpin(m_transform, 0, 100, 0, 5, QStringLiteral(" %")), "prop.opacity");
+    m_renderMode = named(new QComboBox(m_transform), "prop.renderMode");
+    m_renderMode->addItem(tr("標準描画"), static_cast<int>(RenderMode::Standard));
+    m_renderMode->addItem(tr("拡張描画（3D）"), static_cast<int>(RenderMode::Extended));
+    m_renderMode->setToolTip(tr("拡張描画：オブジェクトを 3D 空間の板として置き、奥行き（Z）と X・Y 軸の回転を使えます。\n"
+                                "切り替えても位置・拡大率・回転・不透明度はそのまま残ります"));
+    m_z = named(makeSpin(m_transform, -100000, 100000, 1, 10, tr(" px")), "prop.z");
+    m_z->setToolTip(tr("奥行き。プラスで奥へ、マイナスで手前へ（-1024 px で視点の位置）"));
+    m_scaleZ = named(makeSpin(m_transform, 0.1, 10000, 1, 1, QStringLiteral(" %")), "prop.scaleZ");
+    m_scaleZ->setToolTip(tr("奥行き方向の拡大率。板状のオブジェクトでは、アンカー Z の距離に効きます"));
+    m_rotationX = named(makeSpin(m_transform, -36000, 36000, 1, 1, QStringLiteral(" °")), "prop.rotationX");
+    m_rotationY = named(makeSpin(m_transform, -36000, 36000, 1, 1, QStringLiteral(" °")), "prop.rotationY");
+    m_anchorX = named(makeSpin(m_transform, -100000, 100000, 1, 1, tr(" px")), "prop.anchorX");
+    m_anchorY = named(makeSpin(m_transform, -100000, 100000, 1, 1, tr(" px")), "prop.anchorY");
+    m_anchorZ = named(makeSpin(m_transform, -100000, 100000, 1, 1, tr(" px")), "prop.anchorZ");
+    for (QDoubleSpinBox* a : {m_anchorX, m_anchorY, m_anchorZ}) {
+        a->setToolTip(tr("回転・拡大縮小の中心。オブジェクトの中心からの距離（拡大前の大きさで）"));
+    }
+    m_cameraExcluded = named(new QCheckBox(tr("カメラの対象外"), m_transform), "prop.cameraExcluded");
+    m_cameraExcluded->setToolTip(tr("オンにすると、カメラ制御の対象レイヤーにあっても撮影されず、既定の視点で描かれます"));
+    m_cameraStatus = new QLabel(m_transform);
+    m_cameraStatus->setObjectName(QStringLiteral("prop.cameraStatus"));
+    m_cameraStatus->setProperty("role", QStringLiteral("muted"));
+    m_cameraStatus->setWordWrap(true);
     auto* reset = named(new QPushButton(tr("リセット"), m_transform), "prop.resetTransform");
-    reset->setToolTip(tr("位置・拡大率・回転・透明度を初期値に戻します"));
+    reset->setToolTip(tr("位置・拡大率・回転・透明度（拡張描画の値も）を初期値に戻します。描画方式はそのままです"));
 
     auto key = [this](const char* path) {
         auto* k = new KeyframeButton(m_session, m_transform);
@@ -284,18 +313,71 @@ void PropertiesPanel::buildTransform(QWidget* host)
         m_keys[path] = k;
         return k;
     };
+    auto extended = [this](QWidget* field) {
+        m_extendedRows.push_back(field);
+        return field;
+    };
+    form->addRow(tr("描画方式"), m_renderMode);
     form->addRow(tr("X"), withKey(m_x, key(param::kX)));
     form->addRow(tr("Y"), withKey(m_y, key(param::kY)));
+    form->addRow(tr("Z"), extended(withKey(m_z, key(param::kZ))));
     form->addRow(tr("拡大率 横"), withKey(m_scaleX, key(param::kScaleX)));
     form->addRow(tr("拡大率 縦"), withKey(m_scaleY, key(param::kScaleY)));
+    form->addRow(tr("拡大率 奥行き"), extended(withKey(m_scaleZ, key(param::kScaleZ))));
     form->addRow(QString(), m_keepAspect);
     m_widthLabel = new QLabel(tr("幅"), m_transform);
     m_heightLabel = new QLabel(tr("高さ"), m_transform);
     form->addRow(m_widthLabel, m_width);
     form->addRow(m_heightLabel, m_height);
-    form->addRow(tr("回転"), withKey(m_rotation, key(param::kRotation)));
+    form->addRow(tr("X回転"), extended(withKey(m_rotationX, key(param::kRotationX))));
+    form->addRow(tr("Y回転"), extended(withKey(m_rotationY, key(param::kRotationY))));
+    m_rotationLabel = new QLabel(tr("回転"), m_transform);
+    form->addRow(m_rotationLabel, withKey(m_rotation, key(param::kRotation)));
+    form->addRow(tr("アンカー X"), extended(withKey(m_anchorX, key(param::kAnchorX))));
+    form->addRow(tr("アンカー Y"), extended(withKey(m_anchorY, key(param::kAnchorY))));
+    form->addRow(tr("アンカー Z"), extended(withKey(m_anchorZ, key(param::kAnchorZ))));
     form->addRow(tr("不透明度"), withKey(m_opacity, key(param::kOpacity)));
+    form->addRow(QString(), extended(m_cameraExcluded));
+    form->addRow(QString(), extended(m_cameraStatus));
     form->addRow(QString(), reset);
+
+    connect(m_cameraExcluded, &QCheckBox::toggled, this, [this](bool on) {
+        const Clip* c = clip();
+        if (!c || c->cameraExcluded == on) {
+            return;
+        }
+        const Uuid id = c->id;
+        m_session.editTimeline(on ? tr("カメラの対象外にする") : tr("カメラの対象に戻す"),
+                               [&](Timeline& tl) { return edit::setCameraExcluded(tl, id, on); });
+        reload();
+    });
+
+    connect(m_renderMode, &QComboBox::currentIndexChanged, this, [this](int) {
+        const Clip* c = clip();
+        if (!c) {
+            return;
+        }
+        const auto mode = static_cast<RenderMode>(m_renderMode->currentData().toInt());
+        if (mode == c->renderMode) {
+            return;
+        }
+        const Uuid id = c->id;
+        // Not merged with other edits: every switch is its own undo step.
+        m_session.editTimeline(mode == RenderMode::Extended ? tr("拡張描画に切り替え") : tr("標準描画に切り替え"),
+                               [&](Timeline& tl) { return edit::setRenderMode(tl, id, mode); });
+        reload();
+    });
+    for (auto [box, field, member] :
+         {std::tuple{m_z, "z", &Transform::z}, std::tuple{m_rotationX, "rotationX", &Transform::rotationX},
+          std::tuple{m_rotationY, "rotationY", &Transform::rotationY},
+          std::tuple{m_anchorX, "anchorX", &Transform::anchorX}, std::tuple{m_anchorY, "anchorY", &Transform::anchorY},
+          std::tuple{m_anchorZ, "anchorZ", &Transform::anchorZ}}) {
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this, field, member](double v) {
+            commitTransform(field, [v, member](Transform& t) { t.*member = v; });
+        });
+    }
+    connect(m_scaleZ, &QDoubleSpinBox::valueChanged, this,
+            [this](double v) { commitTransform("scaleZ", [v](Transform& t) { t.scaleZ = v / 100.0; }); });
 
     connect(m_x, &QDoubleSpinBox::valueChanged, this, [this](double v) { commitTransform("x", [v](Transform& t) { t.x = v; }); });
     connect(m_y, &QDoubleSpinBox::valueChanged, this, [this](double v) { commitTransform("y", [v](Transform& t) { t.y = v; }); });
@@ -358,7 +440,8 @@ void PropertiesPanel::buildTransform(QWidget* host)
         const Uuid id = c->id;
         commit(tr("配置のリセット"), "transform.reset", [&](Timeline& tl) {
             for (const char* path : {param::kX, param::kY, param::kScaleX, param::kScaleY, param::kRotation,
-                                     param::kOpacity}) {
+                                     param::kOpacity, param::kZ, param::kRotationX, param::kRotationY, param::kScaleZ,
+                                     param::kAnchorX, param::kAnchorY, param::kAnchorZ}) {
                 if (const Clip* cur = tl.findClip(id); cur && animationOf(*cur, path)) {
                     if (auto r = edit::clearAnimation(tl, id, path, 0); !r) {
                         return r;
@@ -579,17 +662,19 @@ void PropertiesPanel::reload()
     m_pages->setCurrentIndex(2);
     const Track& track = tl.tracks[loc->track];
     const FrameRate& rate = m_session.frameRate();
-    const bool visual = c->kind != ClipKind::Audio;
+    const bool visual = isVisual(c->kind);
     const bool isText = c->kind == ClipKind::Text;
 
-    const char* kinds[] = {"動画", "音声", "画像", "テキスト"};
+    const char* kinds[] = {"動画", "音声", "画像", "テキスト", "カメラ制御"};
     m_title->setText(fromUtf8(isText ? (c->text.empty() ? std::string("テキスト") : c->text.substr(0, 60)) : c->name)
                          .replace(QLatin1Char('\n'), QLatin1Char(' ')));
     m_subtitle->setText(tr("%1 · %2").arg(tr(kinds[static_cast<int>(c->kind)]), fromUtf8(track.name)));
     m_lockNote->setVisible(track.locked);
-    for (QGroupBox* g : {m_timing, m_transform, m_fade, m_audio, m_text}) {
+    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), m_transform, m_fade, m_audio, m_text}) {
         g->setEnabled(!track.locked);
     }
+    m_camera->showClip(c->kind == ClipKind::Camera ? std::optional<Uuid>(c->id) : std::nullopt);
+    m_fade->setVisible(c->kind != ClipKind::Camera);
 
     // Timing
     {
@@ -614,6 +699,48 @@ void PropertiesPanel::reload()
         setQuietly(m_scaleY, t.scaleY * 100.0);
         setQuietly(m_rotation, t.rotation);
         setQuietly(m_opacity, t.opacity * 100.0);
+        const bool ext = c->renderMode == RenderMode::Extended;
+        {
+            const QSignalBlocker b(m_renderMode);
+            m_renderMode->setCurrentIndex(m_renderMode->findData(static_cast<int>(c->renderMode)));
+        }
+        if (auto* form = qobject_cast<QFormLayout*>(m_transform->layout())) {
+            for (QWidget* w : m_extendedRows) {
+                form->setRowVisible(w, ext);
+            }
+        }
+        m_rotationLabel->setText(ext ? tr("Z回転") : tr("回転"));
+        {
+            const QSignalBlocker b(m_cameraExcluded);
+            m_cameraExcluded->setChecked(c->cameraExcluded);
+        }
+        if (ext) {
+            // The same rules as the renderer, at the playhead.
+            const std::int64_t playhead = m_session.timelineController().playhead();
+            const CameraAssignment a = cameraAt(tl, playhead);
+            const Clip* cam = a.camera ? tl.findClip(*a.camera) : nullptr;
+            const bool inside = playhead >= c->start && playhead < c->end();
+            QString status;
+            switch (cameraTargetOf(tl, a, loc->track, *c)) {
+            case CameraTarget::Filmed: status = tr("カメラ「%1」（レイヤー %2）で撮影されています").arg(fromUtf8(cam->name)).arg(a.cameraLayer); break;
+            case CameraTarget::NoCamera: status = tr("この時刻にカメラ制御はありません（既定の視点）"); break;
+            case CameraTarget::Excluded: status = tr("カメラの対象外です（既定の視点）"); break;
+            case CameraTarget::AboveCamera: status = tr("カメラ制御より上のレイヤーです（既定の視点）"); break;
+            case CameraTarget::OutsideRange:
+                status = tr("カメラの対象レイヤー（%1〜%2）の外です（既定の視点）").arg(a.firstLayer).arg(a.lastLayer);
+                break;
+            case CameraTarget::Standard:
+            case CameraTarget::NotVisual: break;
+            }
+            m_cameraStatus->setText(inside ? status : tr("再生位置がこのオブジェクトの時間の外です"));
+        }
+        setQuietly(m_z, t.z);
+        setQuietly(m_scaleZ, t.scaleZ * 100.0);
+        setQuietly(m_rotationX, t.rotationX);
+        setQuietly(m_rotationY, t.rotationY);
+        setQuietly(m_anchorX, t.anchorX);
+        setQuietly(m_anchorY, t.anchorY);
+        setQuietly(m_anchorZ, t.anchorZ);
         const auto base = render::pictureBaseSize(m_session.project(), *c);
         for (QWidget* w : {static_cast<QWidget*>(m_width), static_cast<QWidget*>(m_height),
                            static_cast<QWidget*>(m_widthLabel), static_cast<QWidget*>(m_heightLabel)}) {

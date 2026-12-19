@@ -2,8 +2,13 @@
 # Pure C++20: MUST NOT depend on Qt or FFmpeg (ARCHITECTURE.md §6-1).
 add_library(destiny_model STATIC
     src/Animate.cpp
+    src/CameraTargets.cpp
     src/Backup.cpp
     src/Effect.cpp
+    src/EffectChain.cpp
+    src/EffectEdit.cpp
+    src/EffectPreset.cpp
+    src/EffectRegistry.cpp
     src/Keyframe.cpp
     src/History.cpp
     src/MediaLibrary.cpp

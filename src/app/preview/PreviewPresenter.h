@@ -40,6 +40,8 @@ public:
 
     /// Requests a render of the current state (coalesced).
     void refresh();
+    /// The plan most recently sent to the renderer (tests: draft flags etc.).
+    [[nodiscard]] const std::optional<render::FramePlan>& lastRequestedPlan() const noexcept { return m_lastPlan; }
 
 signals:
     void frameShown(const QImage& image, qint64 frame);

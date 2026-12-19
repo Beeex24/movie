@@ -74,6 +74,7 @@ void PreviewRenderer::run()
 
 QImage PreviewRenderer::renderOnWorker(const RenderRequest& req, LayerBoxes& boxes)
 {
+    m_frames->setEffectCacheLimit(m_cacheLimit.load());
     const RgbaImage canvas = m_frames->render(req.plan, req.assetPaths, &boxes);
     QImage image(canvas.width, canvas.height, QImage::Format_RGBA8888);
     const auto rowBytes = static_cast<std::size_t>(canvas.width) * 4;

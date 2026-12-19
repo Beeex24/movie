@@ -13,6 +13,10 @@ Preferences Preferences::load(const QSettings& s)
     p.autosaveMinutes = std::clamp(s.value(QStringLiteral("preferences/autosaveMinutes"), p.autosaveMinutes).toInt(), 0,
                                    kMaxAutosaveMinutes);
     p.backupCount = std::clamp(s.value(QStringLiteral("preferences/backupCount"), p.backupCount).toInt(), 0, kMaxBackups);
+    p.previewQuality = std::clamp(s.value(QStringLiteral("preferences/previewQuality"), p.previewQuality).toInt(), 0, 2);
+    p.effectCacheMB =
+        std::clamp(s.value(QStringLiteral("preferences/effectCacheMB"), p.effectCacheMB).toInt(), 0, kMaxEffectCacheMB);
+    p.gpuEffects = s.value(QStringLiteral("preferences/gpuEffects"), p.gpuEffects).toBool();
     const QString prefix = QStringLiteral("preferences/shortcuts/");
     for (const QString& key : s.allKeys()) {
         if (!key.startsWith(prefix)) {
@@ -34,6 +38,9 @@ void Preferences::save(QSettings& s) const
 {
     s.setValue(QStringLiteral("preferences/autosaveMinutes"), autosaveMinutes);
     s.setValue(QStringLiteral("preferences/backupCount"), backupCount);
+    s.setValue(QStringLiteral("preferences/previewQuality"), previewQuality);
+    s.setValue(QStringLiteral("preferences/effectCacheMB"), effectCacheMB);
+    s.setValue(QStringLiteral("preferences/gpuEffects"), gpuEffects);
     s.remove(QStringLiteral("preferences/shortcuts"));
     for (auto it = shortcuts.cbegin(); it != shortcuts.cend(); ++it) {
         QStringList texts;

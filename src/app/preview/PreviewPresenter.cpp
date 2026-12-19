@@ -1,5 +1,7 @@
 #include "PreviewPresenter.h"
 
+#include "playback/PlaybackController.h"
+
 #include "AppSession.h"
 #include "PreviewRenderer.h"
 #include "media/MediaLibraryModel.h"
@@ -20,6 +22,13 @@ PreviewPresenter::PreviewPresenter(AppSession& session, QObject* parent)
     connect(&session.timelineController(), &TimelineController::playheadChanged, this, refreshSlot);
     connect(&session, &AppSession::timelineChanged, this, refreshSlot);
     connect(&session, &AppSession::settingsChanged, this, refreshSlot);
+    // Draft quality while playing: back to full quality when playback stops.
+    connect(&session.playback(), &PlaybackController::playingChanged, this, refreshSlot);
+    connect(&session, &AppSession::renderSettingsChanged, this, [this] {
+        m_renderer->setEffectCacheLimit(m_session.renderSettings().effectCacheBytes);
+        refresh();
+    });
+    m_renderer->setEffectCacheLimit(session.renderSettings().effectCacheBytes);
     // Asset analysed / relinked / missing -> the picture may change.
     auto& model = session.libraryModel();
     connect(&model, &QAbstractItemModel::dataChanged, this, refreshSlot);
@@ -66,6 +75,9 @@ void PreviewPresenter::sendRequest()
     RenderRequest req;
     req.plan = render::buildFramePlan(m_session.project(), m_session.timelineController().playhead(), size.width(),
                                       size.height());
+    using Quality = AppSession::RenderSettings::Quality;
+    const Quality q = m_session.renderSettings().previewQuality;
+    render::setDraft(req.plan, q == Quality::Draft || (q == Quality::DraftWhilePlaying && m_session.playback().isPlaying()));
     std::size_t pathsHash = 0;
     for (const auto& layer : req.plan.layers) {
         if (layer.kind != render::LayerKind::Picture || !layer.asset) {

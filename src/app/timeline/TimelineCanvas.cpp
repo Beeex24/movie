@@ -49,6 +49,7 @@ QColor clipColor(ClipKind kind)
     case ClipKind::Audio: return {0x3A, 0x68, 0x4C};
     case ClipKind::Image: return {0x5B, 0x4A, 0x78};
     case ClipKind::Text: return {0x78, 0x58, 0x3C};
+    case ClipKind::Camera: return {0x2E, 0x6E, 0x72};
     }
     return {0x50, 0x50, 0x50};
 }
@@ -60,6 +61,7 @@ IconId clipIcon(ClipKind kind)
     case ClipKind::Audio: return IconId::Audio;
     case ClipKind::Image: return IconId::Image;
     case ClipKind::Text: return IconId::Text;
+    case ClipKind::Camera: return IconId::Camera;
     }
     return IconId::Media;
 }
@@ -659,6 +661,8 @@ void TimelineCanvas::showLaneMenu(const QPoint& globalPos, std::optional<std::si
         const TrackId id = m_session.timeline().tracks[*track].id;
         menu.addAction(makeIcon(IconId::Text), tr("テキストを追加"), this,
                        [this, id, frame] { m_controller.addTextClip(id, frame); });
+        menu.addAction(makeIcon(IconId::Camera), tr("カメラ制御を追加"), this,
+                       [this, id, frame] { m_controller.addCameraClip(id, frame); });
     }
     menu.addSeparator();
     const std::size_t index = track ? *track + 1 : m_session.timeline().tracks.size();
@@ -991,6 +995,15 @@ void TimelineCanvas::paintClip(QPainter& p, const QRect& r, const Clip& clip, co
         }
         p.setBrush(Qt::NoBrush);
     }
+    // シーンチェンジ: an hourglass band (two crossing diagonals) over its length.
+    if (clip.transitionIn) {
+        const double xe = m_geom.frameToX(clip.start + std::min(clip.transitionIn->duration, clip.duration));
+        const QRectF band(QPointF(r.left(), r.top()), QPointF(std::min(xe, static_cast<double>(r.right())), r.bottom()));
+        p.fillRect(band, QColor(255, 255, 255, 40));
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1));
+        p.drawLine(band.topLeft(), band.bottomRight());
+        p.drawLine(band.bottomLeft(), band.topRight());
+    }
     // Missing media is called out on the clip itself.
     bool missing = false;
     if (clip.asset) {
@@ -1003,27 +1016,37 @@ void TimelineCanvas::paintClip(QPainter& p, const QRect& r, const Clip& clip, co
         p.setPen(c.text);
         QString label = fromUtf8(clip.kind == ClipKind::Text ? clip.text : clip.name);
         label.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        if (clip.kind == ClipKind::Camera) {
+            label += clip.camera.targetLayers == 0 ? tr("（下のすべてを撮影）")
+                                                   : tr("（下の %1 レイヤーを撮影）").arg(clip.camera.targetLayers);
+        }
         QRect textRect(iconRect.right() + 5, r.top() + 2, r.right() - iconRect.right() - 8, 20);
-        // "fx" badge: the clip has effects (dimmed when all are switched off).
-        if (!clip.effects.empty() && textRect.width() > 40) {
-            const bool anyOn = std::any_of(clip.effects.begin(), clip.effects.end(),
-                                           [](const Effect& e) { return e.enabled; });
+        // Badges at the right end: "fx" (effects; dimmed when all are off),
+        // "3D" (extended drawing).
+        auto badgeAt = [&](const QString& badge, bool on) {
             QFont badgeFont = p.font();
             badgeFont.setPointSizeF(badgeFont.pointSizeF() * 0.8);
             badgeFont.setBold(true);
-            const QString badge = clip.effects.size() > 1 ? QStringLiteral("fx %1").arg(clip.effects.size())
-                                                          : QStringLiteral("fx");
             const int bw = QFontMetrics(badgeFont).horizontalAdvance(badge) + 8;
             const QRect badgeRect(textRect.right() - bw, r.top() + 5, bw, 14);
             p.save();
             p.setFont(badgeFont);
             p.setPen(Qt::NoPen);
-            p.setBrush(anyOn ? QColor(0, 0, 0, 90) : QColor(0, 0, 0, 40));
+            p.setBrush(on ? QColor(0, 0, 0, 90) : QColor(0, 0, 0, 40));
             p.drawRoundedRect(badgeRect, 3, 3);
-            p.setPen(anyOn ? c.text : c.textMuted);
+            p.setPen(on ? c.text : c.textMuted);
             p.drawText(badgeRect, Qt::AlignCenter, badge);
             p.restore();
             textRect.setRight(badgeRect.left() - 4);
+        };
+        if (!clip.effects.empty() && textRect.width() > 40) {
+            const bool anyOn = std::any_of(clip.effects.begin(), clip.effects.end(),
+                                           [](const Effect& e) { return e.enabled; });
+            badgeAt(clip.effects.size() > 1 ? QStringLiteral("fx %1").arg(clip.effects.size()) : QStringLiteral("fx"),
+                    anyOn);
+        }
+        if (clip.renderMode == RenderMode::Extended && textRect.width() > 40) {
+            badgeAt(QStringLiteral("3D"), true);
         }
         p.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
                    QFontMetrics(p.font()).elidedText(label, Qt::ElideRight, textRect.width()));

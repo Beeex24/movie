@@ -48,10 +48,25 @@ add_library(destiny_ui STATIC
     export/Exporter.cpp export/Exporter.h
     preview/FrameRenderer.cpp preview/FrameRenderer.h
     preview/PreviewInteraction.cpp preview/PreviewInteraction.h
+    preview/Preview3DTools.cpp preview/Preview3DTools.h
+    preview/Gizmo.cpp preview/Gizmo.h
+    preview/CameraNavigation.cpp preview/CameraNavigation.h
+    effects/EffectBrowser.cpp
+    effects/EffectBrowser.h
+    effects/EffectCard.cpp
+    effects/EffectCard.h
     effects/EffectsPanel.cpp
     effects/EffectsPanel.h
+    effects/ParamEditors.cpp
+    effects/TransitionView.cpp
+    effects/TransitionView.h
+    gpu/GlEffectBackend.cpp
+    gpu/GlEffectBackend.h
+    effects/ParamEditors.h
     properties/PropertiesPanel.cpp properties/PropertiesPanel.h
+    properties/CameraProperties.cpp properties/CameraProperties.h
     properties/PropertyWidgets.cpp properties/PropertyWidgets.h
+    keyframes/BezierDialog.cpp keyframes/BezierDialog.h
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
     preview/PreviewPresenter.cpp preview/PreviewPresenter.h
     preview/PreviewRenderer.cpp preview/PreviewRenderer.h

@@ -23,7 +23,19 @@ using LinkId = Uuid;
 /// (video, image, text); an Audio track holds audio objects.
 enum class TrackKind { Video, Audio };
 
-enum class ClipKind { Video, Audio, Image, Text };
+/// Camera: a camera control object (カメラ制御). Not media and not drawn:
+/// it films the extended (3D) objects on the layers below it
+/// (docs/CAMERA.md). New kinds go at the end (values are used as indices).
+enum class ClipKind { Video, Audio, Image, Text, Camera };
+
+/// Objects that are drawn (video, image, text): they have a placement,
+/// effects and scene changes.
+[[nodiscard]] bool isVisual(ClipKind kind) noexcept;
+
+/// How a visual object is drawn. Standard: the 2D placement used since the
+/// first version (unchanged). Extended (拡張描画): a textured plane in 3D
+/// space, seen in perspective.
+enum class RenderMode { Standard, Extended };
 
 [[nodiscard]] TrackKind trackKindFor(ClipKind kind) noexcept;
 /// Media whose length is limited by the source file (video/audio).
@@ -34,15 +46,58 @@ enum class ClipKind { Video, Audio, Image, Text };
 /// pixels (y grows downwards). Scale 1.0 = the object fitted into the canvas
 /// keeping its aspect ratio (text: its natural size). Rotation in degrees,
 /// clockwise. These become animatable values in Phase 8 (keyframes).
+/// Placement of a visual object, in project pixels and degrees.
+/// Standard drawing (RenderMode::Standard) uses x, y, scaleX, scaleY,
+/// rotation and opacity only. Extended drawing (3D, see docs/CAMERA.md) uses
+/// all of them: X right, Y down, Z away from the viewer; `rotation` is the
+/// rotation around Z; rotations are applied X, then Y, then Z. The anchor is
+/// the point of the object (object units, before scaling, relative to its
+/// centre) that sits at (x, y, z) and that rotation and scaling are around.
+/// New members go at the end: aggregate initialisation keeps its meaning.
 struct Transform {
     double x = 0.0;
     double y = 0.0;
     double scaleX = 1.0;
     double scaleY = 1.0;
-    double rotation = 0.0;
+    double rotation = 0.0; ///< clockwise on screen; around Z in extended drawing
     double opacity = 1.0; ///< 0..1
+    double z = 0.0;
+    double rotationX = 0.0;
+    double rotationY = 0.0;
+    double scaleZ = 1.0;
+    double anchorX = 0.0;
+    double anchorY = 0.0;
+    double anchorZ = 0.0;
 
     friend bool operator==(const Transform&, const Transform&) = default;
+};
+
+/// Settings of a camera control object (ClipKind::Camera), in project
+/// pixels and degrees, in the coordinates of extended drawing (X right,
+/// Y down, Z away from the viewer; docs/CAMERA.md). The defaults are the
+/// default camera: what it films looks exactly like without a camera.
+struct CameraSettings {
+    double x = 0.0;
+    double y = 0.0;
+    double z = -1024.0;
+    /// Turned like objects (X, then Y, then Z); unturned it looks along +Z.
+    /// While the target is used, X and Y rotation are ignored and the Z
+    /// rotation rolls the camera around its viewing direction.
+    double rotationX = 0.0;
+    double rotationY = 0.0;
+    double rotationZ = 0.0;
+    /// Distance at which one pixel of an object appears as one pixel on
+    /// screen. The angle of view follows from it and the project width.
+    double focalLength = 1024.0;
+    double zoom = 1.0; ///< multiplies the focal length (1 = 100%)
+    bool useTarget = false; ///< look at (targetX, targetY, targetZ) instead of using X/Y rotation
+    double targetX = 0.0;
+    double targetY = 0.0;
+    double targetZ = 0.0;
+    /// Number of layers below the camera it films; 0 = all below (Phase 4 rules).
+    int targetLayers = 0;
+
+    friend bool operator==(const CameraSettings&, const CameraSettings&) = default;
 };
 
 /// Linear fades in whole frames (opacity for visuals, volume for audio).
@@ -79,6 +134,17 @@ struct TextStyle {
     friend bool operator==(const TextStyle&, const TextStyle&) = default;
 };
 
+/// シーンチェンジ at the start of a clip: over its first `duration` frames the
+/// picture switches from what the previous clip on the same track shows
+/// (continued past its end; nothing if there is a gap) to this clip.
+/// `effect` is an instance of a Transition-target effect (see Effect.h).
+struct Transition {
+    Effect effect;
+    std::int64_t duration = 15; ///< frames, >= 1 (limited to the clip's length when drawn)
+
+    friend bool operator==(const Transition&, const Transition&) = default;
+};
+
 /// One object on the timeline.
 ///
 /// Timeline position and length are integer frames of the project frame
@@ -98,9 +164,15 @@ struct Clip {
     std::string text;             ///< text objects
     TextStyle textStyle;          ///< text objects
     Transform transform;          ///< visual objects
+    RenderMode renderMode = RenderMode::Standard; ///< visual objects
+    /// Extended objects: never filmed by a camera control object, even inside
+    /// its target layers (drawn with the default camera instead).
+    bool cameraExcluded = false;
+    CameraSettings camera;        ///< camera control objects (on/off is `enabled`)
     Fade fade;
     double volume = 1.0;          ///< audio objects, linear gain 0..4 (used from Phase 6)
     std::vector<Effect> effects;  ///< processed first to last, after the object is drawn at its size
+    std::optional<Transition> transitionIn; ///< visual objects: シーンチェンジ into this clip
     /// Keyframed values by path ("transform.x", "volume", ...; see Animate.h).
     /// While a value has keyframes they replace the plain field above.
     std::map<std::string, Animation> animations;

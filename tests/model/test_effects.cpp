@@ -1,3 +1,4 @@
+#include "destiny/model/EffectRegistry.h"
 #include "destiny/model/ProjectSerializer.h"
 #include "destiny/model/TimelineEdit.h"
 
@@ -62,21 +63,21 @@ struct Fixture {
 TEST_CASE("catalog describes every built-in effect consistently", "[effects]")
 {
     std::set<std::string> types;
-    for (const auto& info : effectCatalog()) {
+    for (const EffectInfo* infoPtr : effectCatalog()) {
+        const EffectInfo& info = *infoPtr;
         INFO(info.type);
         CHECK(types.insert(info.type).second);
         CHECK_FALSE(info.name.empty());
         CHECK(info.version >= 1);
-        std::set<std::string> keys;
-        for (const auto& p : info.params) {
-            CHECK(keys.insert(p.key).second);
-            CHECK(p.min <= p.defaultValue);
-            CHECK(p.defaultValue <= p.max);
-            CHECK(p.step > 0);
-        }
+        CHECK(validateEffectInfo(info).empty());
         const Effect e = makeEffect(info);
         CHECK_FALSE(e.id.isNull());
-        CHECK(e.params.size() == info.params.size());
+        std::size_t numeric = 0;
+        for (const auto& p : info.params) {
+            CHECK(p.step > 0);
+            numeric += p.numericKeys().size();
+        }
+        CHECK(e.params.size() == numeric);
     }
     // Everything the spec lists for the first version.
     for (const char* t : {effect_type::kColor, effect_type::kBlur, effect_type::kSharpen, effect_type::kCrop,
@@ -220,9 +221,9 @@ TEST_CASE("loading repairs effect parameters and accepts v3 files", "[effects][s
     CHECK(e.value("hue", -1) == 0.0);
 
     // A version 3 file has no "effects" at all.
-    const auto fv = json.find("\"formatVersion\": 5");
+    const auto fv = json.find("\"formatVersion\": 11");
     REQUIRE(fv != std::string::npos);
-    json.replace(fv, std::string("\"formatVersion\": 4").size(), "\"formatVersion\": 3");
+    json.replace(fv, std::string("\"formatVersion\": 11").size(), "\"formatVersion\": 3");
     const auto ef = json.find("\"effects\"");
     json.replace(ef, std::string("\"effects\"").size(), "\"unused\"");
     r = parseProject(json, {});

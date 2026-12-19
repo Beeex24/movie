@@ -150,12 +150,8 @@ TEST_CASE("effects panel: effect parameters get keyframes", "[keyframes-ui]")
     auto& tc = s.timelineController();
     REQUIRE(tc.addTextClip(s.timeline().tracks[0].id, 0));
     auto* add = child<QToolButton>(panel, QStringLiteral("fx.add"));
-    QAction* blurAction = nullptr;
-    for (QAction* a : add->menu()->actions()) {
-        if (a->objectName() == QStringLiteral("fx.add.destiny.blur")) {
-            blurAction = a;
-        }
-    }
+    // Effects are in category sub-menus.
+    QAction* blurAction = add->menu()->findChild<QAction*>(QStringLiteral("fx.add.destiny.blur"));
     REQUIRE(blurAction);
     blurAction->trigger(); // rebuilds the menu: do not keep iterating it
     REQUIRE(firstClip(s).effects.size() == 1);

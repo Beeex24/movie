@@ -35,6 +35,36 @@ constexpr TransformField kTransformFields[] = {
     {param::kScaleY, "高さ（拡大率）", &Transform::scaleY, 0.0, 100.0, true},
     {param::kRotation, "回転", &Transform::rotation, -1e6, 1e6, false},
     {param::kOpacity, "透明度", &Transform::opacity, 0.0, 1.0, false},
+    {param::kZ, "Z", &Transform::z, -1e6, 1e6, false},
+    {param::kRotationX, "X回転", &Transform::rotationX, -1e6, 1e6, false},
+    {param::kRotationY, "Y回転", &Transform::rotationY, -1e6, 1e6, false},
+    {param::kScaleZ, "奥行き（拡大率）", &Transform::scaleZ, 0.0, 100.0, true},
+    {param::kAnchorX, "アンカー X", &Transform::anchorX, -1e6, 1e6, false},
+    {param::kAnchorY, "アンカー Y", &Transform::anchorY, -1e6, 1e6, false},
+    {param::kAnchorZ, "アンカー Z", &Transform::anchorZ, -1e6, 1e6, false},
+};
+constexpr std::size_t kStandardFieldCount = 6; ///< the first entries; the rest are 3D only
+
+struct CameraField {
+    const char* path;
+    const char* label;
+    double CameraSettings::*member;
+    double min;
+    double max;
+};
+
+constexpr CameraField kCameraFields[] = {
+    {param::kCameraX, "カメラ X", &CameraSettings::x, -1e6, 1e6},
+    {param::kCameraY, "カメラ Y", &CameraSettings::y, -1e6, 1e6},
+    {param::kCameraZ, "カメラ Z", &CameraSettings::z, -1e6, 1e6},
+    {param::kCameraRotationX, "カメラ X回転", &CameraSettings::rotationX, -1e6, 1e6},
+    {param::kCameraRotationY, "カメラ Y回転", &CameraSettings::rotationY, -1e6, 1e6},
+    {param::kCameraRotationZ, "カメラ Z回転", &CameraSettings::rotationZ, -1e6, 1e6},
+    {param::kCameraZoom, "ズーム", &CameraSettings::zoom, 0.01, 100.0},
+    {param::kCameraFocalLength, "焦点距離（視野角）", &CameraSettings::focalLength, 1.0, 100000.0},
+    {param::kCameraTargetX, "注視点 X", &CameraSettings::targetX, -1e6, 1e6},
+    {param::kCameraTargetY, "注視点 Y", &CameraSettings::targetY, -1e6, 1e6},
+    {param::kCameraTargetZ, "注視点 Z", &CameraSettings::targetZ, -1e6, 1e6},
 };
 
 /// Splits "effect.<id>.<key>"; the id is a 36 character UUID.
@@ -61,7 +91,7 @@ bool splitEffectPath(std::string_view path, EffectId* id, std::string* key)
 /// pointers are only written through by the non-const callers).
 std::optional<Slot> resolve(Clip& clip, std::string_view path, bool forWrite)
 {
-    if (clip.kind != ClipKind::Audio) {
+    if (isVisual(clip.kind)) {
         for (const auto& f : kTransformFields) {
             if (path == f.path) {
                 Slot s;
@@ -73,7 +103,20 @@ std::optional<Slot> resolve(Clip& clip, std::string_view path, bool forWrite)
                 return s;
             }
         }
-    } else if (path == param::kVolume) {
+    } else if (clip.kind == ClipKind::Camera) {
+        for (const auto& f : kCameraFields) {
+            if (path == f.path) {
+                Slot s;
+                s.info = {f.path, f.label, f.min, f.max, false};
+                s.plain = &(clip.camera.*(f.member));
+                s.plainValue = *s.plain;
+                s.map = &clip.animations;
+                s.mapKey = f.path;
+                return s;
+            }
+        }
+        return std::nullopt;
+    } else if (clip.kind == ClipKind::Audio && path == param::kVolume) {
         Slot s;
         s.info = {param::kVolume, "音量", 0.0, 4.0, false};
         s.plain = &clip.volume;
@@ -92,15 +135,21 @@ std::optional<Slot> resolve(Clip& clip, std::string_view path, bool forWrite)
             continue;
         }
         const EffectInfo* info = findEffectInfo(e.type);
-        const EffectParamInfo* p = info ? info->param(key) : nullptr;
-        if (!p || p->type != EffectParamType::Number) {
+        // `key` is a numeric key: "radius", or "center.x" for a Point component.
+        const EffectParamInfo* p = info ? info->paramForNumericKey(key) : nullptr;
+        if (!p || !p->keyframeable()) {
             return std::nullopt;
         }
+        const bool isY = p->type == EffectParamType::Point && key.size() > 2 && key.compare(key.size() - 2, 2, ".y") == 0;
+        const double def = isY ? p->defaultY : p->defaultValue;
         Slot s;
         s.info = {std::string(path), info->name + "：" + p->label, p->min, p->max, false};
-        s.plainValue = e.value(key, p->defaultValue);
+        if (p->type == EffectParamType::Point) {
+            s.info.label += isY ? " Y" : " X";
+        }
+        s.plainValue = e.value(key, def);
         if (forWrite) {
-            s.plain = &e.params.try_emplace(key, p->defaultValue).first->second;
+            s.plain = &e.params.try_emplace(key, def).first->second;
         }
         s.map = &e.animations;
         s.mapKey = key;
@@ -168,21 +217,46 @@ std::string param::effect(const EffectId& effect, std::string_view key)
     return std::string(kEffectPrefix) + effect.toString() + "." + std::string(key);
 }
 
+bool isExtendedOnly(std::string_view path) noexcept
+{
+    for (std::size_t i = kStandardFieldCount; i < std::size(kTransformFields); ++i) {
+        if (path == kTransformFields[i].path) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<AnimatableInfo> animatableValues(const Clip& clip)
 {
     std::vector<AnimatableInfo> out;
-    if (clip.kind != ClipKind::Audio) {
-        for (const auto& f : kTransformFields) {
+    if (isVisual(clip.kind)) {
+        const std::size_t count =
+            clip.renderMode == RenderMode::Extended ? std::size(kTransformFields) : kStandardFieldCount;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& f = kTransformFields[i];
             out.push_back({f.path, f.label, f.min, f.max, f.minExclusive});
         }
-    } else {
+    } else if (clip.kind == ClipKind::Audio) {
         out.push_back({param::kVolume, "音量", 0.0, 4.0, false});
+    } else if (clip.kind == ClipKind::Camera) {
+        for (const auto& f : kCameraFields) {
+            out.push_back({f.path, f.label, f.min, f.max, false});
+        }
     }
     for (const auto& e : clip.effects) {
         if (const EffectInfo* info = findEffectInfo(e.type)) {
             for (const auto& p : info->params) {
-                if (p.type == EffectParamType::Number) {
-                    out.push_back({param::effect(e.id, p.key), info->name + "：" + p.label, p.min, p.max, false});
+                if (!p.keyframeable()) {
+                    continue;
+                }
+                const auto keys = p.numericKeys();
+                for (std::size_t i = 0; i < keys.size(); ++i) {
+                    std::string label = info->name + "：" + p.label;
+                    if (p.type == EffectParamType::Point) {
+                        label += i == 0 ? " X" : " Y";
+                    }
+                    out.push_back({param::effect(e.id, keys[i]), label, p.min, p.max, false});
                 }
             }
         }
@@ -229,8 +303,24 @@ Transform transformAt(const Clip& clip, double localFrame)
     // Keep evaluated values valid even between extreme keyframes.
     t.scaleX = std::clamp(t.scaleX, 1e-6, 100.0);
     t.scaleY = std::clamp(t.scaleY, 1e-6, 100.0);
+    t.scaleZ = std::clamp(t.scaleZ, 1e-6, 100.0);
     t.opacity = std::clamp(t.opacity, 0.0, 1.0);
     return t;
+}
+
+CameraSettings cameraSettingsAt(const Clip& clip, double localFrame)
+{
+    CameraSettings c = clip.camera;
+    if (clip.animations.empty()) {
+        return c;
+    }
+    for (const auto& f : kCameraFields) {
+        const auto it = clip.animations.find(f.path);
+        if (it != clip.animations.end() && !it->second.empty()) {
+            c.*(f.member) = std::clamp(it->second.valueAt(localFrame), f.min, f.max);
+        }
+    }
+    return c;
 }
 
 double volumeAt(const Clip& clip, double localFrame)
@@ -254,8 +344,11 @@ Effect effectAt(const Effect& effect, double localFrame)
             continue;
         }
         double v = anim.valueAt(localFrame);
-        if (const EffectParamInfo* p = info ? info->param(key) : nullptr) {
+        if (const EffectParamInfo* p = info ? info->paramForNumericKey(key) : nullptr) {
             v = std::clamp(v, p->min, p->max);
+            if (p->type == EffectParamType::Integer) {
+                v = std::round(v); // integers step between keyframes
+            }
         }
         e.params[key] = v;
     }
@@ -388,8 +481,10 @@ EditResult setValueAt(Timeline& tl, const ClipId& id, const std::string& path, s
     Keyframe k{localFrame, value, Interpolation::Linear};
     if (const Keyframe* existing = a->find(localFrame)) {
         k.interp = existing->interp;
+        k.bezier = existing->bezier;
     } else if (const auto prev = a->previous(localFrame)) {
         k.interp = a->find(*prev)->interp; // splitting a segment keeps its curve
+        k.bezier = a->find(*prev)->bezier;
     }
     a->set(k);
     return EditResult::success();
@@ -401,8 +496,8 @@ EditResult applyTransformAt(Timeline& tl, const ClipId& id, std::int64_t localFr
     if (!c) {
         return EditResult::failure("クリップが見つかりません");
     }
-    if (c->kind == ClipKind::Audio) {
-        return EditResult::failure("音声クリップには配置の設定がありません");
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトには配置の設定がありません");
     }
     const Transform now = transformAt(*c, static_cast<double>(localFrame));
     Timeline next = tl;
@@ -416,6 +511,63 @@ EditResult applyTransformAt(Timeline& tl, const ClipId& id, std::int64_t localFr
         }
     }
     tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult applyCameraAt(Timeline& tl, const ClipId& id, std::int64_t localFrame, const CameraSettings& camera)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    if (c->kind != ClipKind::Camera) {
+        return EditResult::failure("カメラ制御のオブジェクトではありません");
+    }
+    if (auto err = checkCamera(camera); !err.empty()) {
+        return EditResult::failure(err);
+    }
+    const CameraSettings now = cameraSettingsAt(*c, static_cast<double>(localFrame));
+    Timeline next = tl;
+    for (const auto& f : kCameraFields) {
+        const double v = camera.*(f.member);
+        if (std::abs(v - now.*(f.member)) <= 1e-12) {
+            continue;
+        }
+        if (auto r = setValueAt(next, id, f.path, localFrame, v); !r) {
+            return r;
+        }
+    }
+    if (camera.useTarget != now.useTarget || camera.targetLayers != now.targetLayers) {
+        CameraSettings plain = next.findClip(id)->camera;
+        plain.useTarget = camera.useTarget;
+        plain.targetLayers = camera.targetLayers;
+        if (auto r = setCamera(next, id, plain); !r) {
+            return r;
+        }
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult setKeyframeBezier(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame,
+                             const BezierHandles& handles)
+{
+    if (!validBezier(handles)) {
+        return EditResult::failure("ベジェ曲線の制御点は、横（時間）を 0〜1、縦を -2〜3 で指定してください");
+    }
+    Clip* c = nullptr;
+    Slot s;
+    if (auto r = editableSlot(tl, id, path, &c, &s); !r) {
+        return r;
+    }
+    Animation* a = animationIn(s);
+    if (!a || !a->find(frame)) {
+        return EditResult::failure("キーフレームが見つかりません");
+    }
+    Keyframe k = *a->find(frame);
+    k.interp = Interpolation::Bezier;
+    k.bezier = handles;
+    a->set(k);
     return EditResult::success();
 }
 

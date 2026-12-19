@@ -24,6 +24,10 @@ class QTimer;
 class QToolButton;
 
 namespace destiny::ui {
+class CameraProperties;
+}
+
+namespace destiny::ui {
 
 class AppSession;
 class ColorButton;
@@ -80,6 +84,7 @@ private:
     QSpinBox* m_length = nullptr;
     QLabel* m_timingInfo = nullptr;
 
+    CameraProperties* m_camera = nullptr;
     QGroupBox* m_transform = nullptr;
     QDoubleSpinBox* m_x = nullptr;
     QDoubleSpinBox* m_y = nullptr;
@@ -91,7 +96,20 @@ private:
     QLabel* m_widthLabel = nullptr;
     QLabel* m_heightLabel = nullptr;
     QDoubleSpinBox* m_rotation = nullptr;
+    QLabel* m_rotationLabel = nullptr;
     QDoubleSpinBox* m_opacity = nullptr;
+    // Extended (3D) drawing
+    QComboBox* m_renderMode = nullptr;
+    QDoubleSpinBox* m_z = nullptr;
+    QDoubleSpinBox* m_scaleZ = nullptr;
+    QDoubleSpinBox* m_rotationX = nullptr;
+    QDoubleSpinBox* m_rotationY = nullptr;
+    QDoubleSpinBox* m_anchorX = nullptr;
+    QDoubleSpinBox* m_anchorY = nullptr;
+    QDoubleSpinBox* m_anchorZ = nullptr;
+    QCheckBox* m_cameraExcluded = nullptr;
+    QLabel* m_cameraStatus = nullptr; ///< which camera films the object at the playhead
+    std::vector<QWidget*> m_extendedRows; ///< form fields shown only for extended drawing
     /// Keyframe buttons by animatable path (placement and volume).
     std::map<std::string, KeyframeButton*> m_keys;
 

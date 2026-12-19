@@ -1,0 +1,30 @@
+{
+    // 「ターミナル > タスクの実行」から選ぶ。Ctrl+Shift+B は「配布用パッケージを作る」。
+    // 環境変数 QT_ROOT / FFMPEG_ROOT を設定してから VS Code を起動すること（docs: DEVELOPMENT.md）。
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Destiny: 配布用パッケージを作る（ビルド・テスト・フォルダ・zip・インストーラ）",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\package.ps1"],
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "Destiny: 配布用パッケージを作る（テストなし・すばやく）",
+            "type": "process",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\package.ps1", "-SkipTests"],
+            "group": "build",
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "Destiny: 配布用フォルダを開く",
+            "type": "process",
+            "command": "explorer.exe",
+            "args": ["${workspaceFolder}\\dist"],
+            "problemMatcher": []
+        }
+    ]
+}

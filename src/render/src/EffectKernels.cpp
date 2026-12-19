@@ -33,11 +33,10 @@ std::size_t sz(int v)
 
 // ---- blur --------------------------------------------------------------------------
 
-/// Radii of three box filters whose combination approximates a Gaussian with
-/// the given sigma (W. Jarosz / I. Kutskir).
-std::array<int, 3> boxesForGauss(double sigma)
+/// Radii of `n` box filters whose combination approximates a Gaussian with
+/// the given sigma (W. Jarosz / I. Kutskir). More boxes: closer to a Gaussian.
+std::vector<int> boxesForGauss(double sigma, int n)
 {
-    const int n = 3;
     const double wIdeal = std::sqrt(12.0 * sigma * sigma / n + 1.0);
     int wl = static_cast<int>(std::floor(wIdeal));
     if (wl % 2 == 0) {
@@ -46,11 +45,20 @@ std::array<int, 3> boxesForGauss(double sigma)
     const int wu = wl + 2;
     const double mIdeal = (12.0 * sigma * sigma - n * wl * wl - 4.0 * n * wl - 3.0 * n) / (-4.0 * wl - 4.0);
     const int m = static_cast<int>(std::lround(mIdeal));
-    std::array<int, 3> r{};
+    std::vector<int> r(sz(n));
     for (int i = 0; i < n; ++i) {
         r[sz(i)] = ((i < m ? wl : wu) - 1) / 2;
     }
     return r;
+}
+
+int sum(const std::vector<int>& v)
+{
+    int s = 0;
+    for (int x : v) {
+        s += x;
+    }
+    return s;
 }
 
 /// Premultiplied float planes: colour = c * a, alpha = a * 255 (0..65025).
@@ -194,11 +202,11 @@ void boxStrip(const float* src, float* dst, int rows, std::size_t lanes, std::si
 
 /// Three box passes per axis. All passes of an axis run while the data is in
 /// cache: per row horizontally, per narrow column strip vertically.
-void blurPremul(PremulBuffer& b, const std::array<int, 3>& rx, const std::array<int, 3>& ry, bool clampEdges)
+void blurPremul(PremulBuffer& b, const std::vector<int>& rx, const std::vector<int>& ry, bool clampEdges)
 {
     const int w = b.width;
     const int h = b.height;
-    if (rx[0] + rx[1] + rx[2] > 0) {
+    if (sum(rx) > 0) {
         parallelFor(h, 16, [&](int y0, int y1) {
             std::vector<float> a(sz(w) * 4);
             std::vector<float> c(sz(w) * 4);
@@ -220,7 +228,7 @@ void blurPremul(PremulBuffer& b, const std::array<int, 3>& rx, const std::array<
             }
         });
     }
-    if (ry[0] + ry[1] + ry[2] > 0) {
+    if (sum(ry) > 0) {
         constexpr int kStrip = 32; // pixels per strip: 32 x 4 floats per row
         const int strips = (w + kStrip - 1) / kStrip;
         parallelFor(strips, 1, [&](int s0, int s1) {
@@ -251,222 +259,78 @@ void blurPremul(PremulBuffer& b, const std::array<int, 3>& rx, const std::array<
     }
 }
 
-std::array<int, 3> boxesForRadius(double radius)
+std::vector<int> boxesForRadius(double radius, int passes)
 {
     // "Radius" = visible reach of the blur, about two standard deviations.
     if (!(radius >= 0.5)) {
-        return {0, 0, 0};
+        return std::vector<int>(sz(passes), 0);
     }
-    return boxesForGauss(std::min(radius, static_cast<double>(kMaxSide)) / 2.0);
+    return boxesForGauss(std::min(radius, static_cast<double>(kMaxSide)) / 2.0, passes);
 }
-
-// ---- built-in effects --------------------------------------------------------------
-
-void colorEffect(EffectedImage& img, const model::Effect& e, const EffectContext&)
-{
-    ColorAdjust a;
-    a.brightness = e.value("brightness", 0);
-    a.contrast = e.value("contrast", 0);
-    a.saturation = e.value("saturation", 100);
-    a.gamma = e.value("gamma", 1);
-    a.hue = e.value("hue", 0);
-    adjustColor(img.image, a);
-}
-
-void blurEffect(EffectedImage& img, const model::Effect& e, const EffectContext& ctx)
-{
-    const double r = e.value("radius", 0);
-    const bool fixed = e.value("fixedSize", 0) >= 0.5;
-    int padX = 0;
-    int padY = 0;
-    blurImage(img.image, r * ctx.scaleX, r * ctx.scaleY, !fixed, &padX, &padY);
-    (void)padX; // growing on both sides keeps the centre where it was
-    (void)padY;
-}
-
-void sharpenEffect(EffectedImage& img, const model::Effect& e, const EffectContext& ctx)
-{
-    const double r = e.value("radius", 2);
-    sharpenImage(img.image, e.value("amount", 100) / 100.0, r * ctx.scaleX, r * ctx.scaleY);
-}
-
-void cropEffect(EffectedImage& img, const model::Effect& e, const EffectContext& ctx)
-{
-    RgbaImage& src = img.image;
-    const int top = static_cast<int>(std::lround(e.value("top", 0) * ctx.scaleY));
-    const int bottom = static_cast<int>(std::lround(e.value("bottom", 0) * ctx.scaleY));
-    const int left = static_cast<int>(std::lround(e.value("left", 0) * ctx.scaleX));
-    const int right = static_cast<int>(std::lround(e.value("right", 0) * ctx.scaleX));
-    if (top == 0 && bottom == 0 && left == 0 && right == 0) {
-        return;
-    }
-    const int w = src.width - left - right;
-    const int h = src.height - top - bottom;
-    img.offsetX += (left - right) / 2.0;
-    img.offsetY += (top - bottom) / 2.0;
-    if (w <= 0 || h <= 0) {
-        img.image = RgbaImage();
-        return;
-    }
-    RgbaImage out(w, h, 0, 0, 0, 0);
-    for (int y = 0; y < h; ++y) {
-        std::memcpy(out.pixel(0, y), src.pixel(left, y + top), sz(w) * 4);
-    }
-    img.image = std::move(out);
-}
-
-void scaleEffect(EffectedImage& img, const model::Effect& e, const EffectContext&)
-{
-    const double base = e.value("scale", 100) / 100.0;
-    const double sx = base * e.value("scaleX", 100) / 100.0;
-    const double sy = base * e.value("scaleY", 100) / 100.0;
-    if (std::abs(sx - 1.0) < 1e-12 && std::abs(sy - 1.0) < 1e-12) {
-        return;
-    }
-    img.offsetX *= sx;
-    img.offsetY *= sy;
-    const double fw = img.image.width * sx;
-    const double fh = img.image.height * sy;
-    if (fw < 0.5 || fh < 0.5) {
-        img.image = RgbaImage();
-        return;
-    }
-    const int w = static_cast<int>(std::lround(fw));
-    const int h = static_cast<int>(std::lround(fh));
-    if (w > kMaxSide || h > kMaxSide) {
-        return; // refuse absurd sizes rather than exhausting memory
-    }
-    img.image = resampleAffine(img.image, w, h, static_cast<double>(img.image.width) / w, 0, 0, 0,
-                               static_cast<double>(img.image.height) / h, 0);
-}
-
-void rotateEffect(EffectedImage& img, const model::Effect& e, const EffectContext& ctx)
-{
-    // Rotation is clockwise on screen. Object pixels are not square when the
-    // object is stretched, so rotate in object space: undo the stretch, rotate, redo.
-    double deg = std::fmod(e.value("angle", 0), 360.0);
-    if (std::abs(deg) < 1e-9) {
-        return;
-    }
-    const double rad = deg * kPi / 180.0;
-    const double cs = std::cos(rad);
-    const double sn = std::sin(rad);
-    const double kx = ctx.scaleX > 0 ? ctx.scaleX : 1.0;
-    const double ky = ctx.scaleY > 0 ? ctx.scaleY : 1.0;
-    // Forward map in image pixels: M = S * R * S^-1 with S = diag(kx, ky).
-    const double m00 = cs;
-    const double m01 = -sn * kx / ky;
-    const double m10 = sn * ky / kx;
-    const double m11 = cs;
-    const double ox = img.offsetX;
-    const double oy = img.offsetY;
-    img.offsetX = m00 * ox + m01 * oy;
-    img.offsetY = m10 * ox + m11 * oy;
-
-    const double W = img.image.width;
-    const double H = img.image.height;
-    const double bw = std::abs(m00) * W + std::abs(m01) * H;
-    const double bh = std::abs(m10) * W + std::abs(m11) * H;
-    const int ow = std::max(1, static_cast<int>(std::ceil(bw - 1e-6)));
-    const int oh = std::max(1, static_cast<int>(std::ceil(bh - 1e-6)));
-    if (ow > kMaxSide || oh > kMaxSide) {
-        return;
-    }
-    // Inverse of M (det = cs^2 + sn^2 = 1).
-    const double i00 = m11;
-    const double i01 = -m01;
-    const double i10 = -m10;
-    const double i11 = m00;
-    const double cx = ow / 2.0;
-    const double cy = oh / 2.0;
-    img.image = resampleAffine(img.image, ow, oh, i00, i01, -i00 * cx - i01 * cy + W / 2.0, i10, i11,
-                               -i10 * cx - i11 * cy + H / 2.0);
-}
-
-void fadeEffect(EffectedImage& img, const model::Effect& e, const EffectContext& ctx)
-{
-    const double in = e.value("fadeIn", 0);
-    const double out = e.value("fadeOut", 0);
-    double f = 1.0;
-    if (in > 0) {
-        f = std::min(f, std::clamp(ctx.localSeconds / in, 0.0, 1.0));
-    }
-    if (out > 0) {
-        f = std::min(f, std::clamp(ctx.remainingSeconds / out, 0.0, 1.0));
-    }
-    if (f >= 1.0) {
-        return;
-    }
-    const int k = static_cast<int>(std::lround(f * 256.0));
-    for (std::size_t i = 3; i < img.image.pixels.size(); i += 4) {
-        img.image.pixels[i] = static_cast<std::uint8_t>((img.image.pixels[i] * k + 128) >> 8);
-    }
-}
-
-struct Entry {
-    const char* type;
-    VideoEffectFn fn;
-};
-
-constexpr Entry kVideoEffects[] = {
-    {model::effect_type::kColor, &colorEffect},   {model::effect_type::kBlur, &blurEffect},
-    {model::effect_type::kSharpen, &sharpenEffect}, {model::effect_type::kCrop, &cropEffect},
-    {model::effect_type::kScale, &scaleEffect},   {model::effect_type::kRotate, &rotateEffect},
-    {model::effect_type::kFade, &fadeEffect},
-};
 
 } // namespace
 
-VideoEffectFn findVideoEffect(std::string_view type)
-{
-    for (const auto& e : kVideoEffects) {
-        if (type == e.type) {
-            return e.fn;
-        }
-    }
-    return nullptr;
-}
-
-void applyVideoEffects(EffectedImage& img, const std::vector<model::Effect>& effects, const EffectContext& ctx,
-                       int* skipped)
-{
-    for (const auto& e : effects) {
-        if (!e.enabled) {
-            continue;
-        }
-        const model::EffectInfo* info = model::findEffectInfo(e.type);
-        if (info && info->target == model::EffectTarget::Audio) {
-            continue;
-        }
-        const VideoEffectFn fn = findVideoEffect(e.type);
-        if (!fn) {
-            if (skipped) {
-                ++*skipped;
-            }
-            continue;
-        }
-        if (img.image.empty()) {
-            continue;
-        }
-        fn(img, e, ctx);
-    }
-}
-
-double audioEffectGain(const std::vector<model::Effect>& effects)
-{
-    double gain = 1.0;
-    for (const auto& e : effects) {
-        if (e.enabled && e.type == model::effect_type::kVolume) {
-            gain *= std::clamp(e.value("gain", 100), 0.0, 400.0) / 100.0;
-        }
-    }
-    return gain;
-}
-
 // ---- building blocks ------------------------------------------------------------------
 
-void adjustColor(RgbaImage& img, const ColorAdjust& a)
+bool ColorAdjust::isIdentity() const noexcept
 {
+    return brightness == 0.0 && contrast == 0.0 && saturation == 100.0 && gamma == 1.0 && hue == 0.0 &&
+           gain[0] == 1.0 && gain[1] == 1.0 && gain[2] == 1.0;
+}
+
+std::array<double, 3> whiteBalanceGains(double temperature, double tint) noexcept
+{
+    const double t = std::clamp(temperature, -100.0, 100.0) / 100.0;
+    const double n = std::clamp(tint, -100.0, 100.0) / 100.0;
+    if (t == 0.0 && n == 0.0) {
+        return {1.0, 1.0, 1.0};
+    }
+    std::array<double, 3> g{1.0 + 0.3 * t, 1.0, 1.0 - 0.3 * t};
+    g[0] *= 1.0 + 0.15 * n;
+    g[1] *= 1.0 - 0.3 * n;
+    g[2] *= 1.0 + 0.15 * n;
+    const double y = luma709(g[0], g[1], g[2]);
+    for (double& v : g) {
+        v /= y;
+    }
+    return g;
+}
+
+void mixWithOriginal(RgbaImage& img, const RgbaImage& original, double amount)
+{
+    const double k = std::clamp(amount, 0.0, 1.0);
+    if (k <= 0.0 || img.width != original.width || img.height != original.height) {
+        return;
+    }
+    if (k >= 1.0) {
+        img.pixels = original.pixels;
+        return;
+    }
+    const auto pixelCount = static_cast<int>(img.pixels.size() / 4);
+    parallelFor(pixelCount, 16384, [&](int p0, int p1) {
+        for (std::size_t i = sz(p0) * 4; i < sz(p1) * 4; i += 4) {
+            std::uint8_t* d = &img.pixels[i];
+            const std::uint8_t* o = &original.pixels[i];
+            const double ad = d[3] / 255.0;
+            const double ao = o[3] / 255.0;
+            const double a = ad + (ao - ad) * k;
+            if (a <= 0.0) {
+                d[0] = d[1] = d[2] = d[3] = 0;
+                continue;
+            }
+            for (int c = 0; c < 3; ++c) {
+                const double pd = d[c] * ad;
+                const double po = o[c] * ao;
+                d[c] = clamp8((pd + (po - pd) * k) / a);
+            }
+            d[3] = clamp8(a * 255.0);
+        }
+    });
+}
+
+ColorAdjustTables prepareColorAdjust(const ColorAdjust& a)
+{
+    ColorAdjustTables t;
     // Per-channel curve: brightness, then contrast around mid grey, then gamma.
     std::array<double, 256> curve{};
     const double c = std::clamp(a.contrast, -100.0, 100.0) / 100.0;
@@ -480,11 +344,17 @@ void adjustColor(RgbaImage& img, const ColorAdjust& a)
         v = std::pow(v, 1.0 / g);
         curve[sz(i)] = v * 255.0;
     }
-    std::array<std::uint8_t, 256> lut{};
+    // Channel gains after the curve: one curve (and table) per channel.
+    auto& curves = t.curves;
+    auto& lut = t.lut;
     bool curveIsIdentity = true;
-    for (int i = 0; i < 256; ++i) {
-        lut[sz(i)] = clamp8(curve[sz(i)]);
-        curveIsIdentity = curveIsIdentity && lut[sz(i)] == i;
+    for (std::size_t ch = 0; ch < 3; ++ch) {
+        const double gain = std::max(0.0, a.gain[ch]);
+        for (int i = 0; i < 256; ++i) {
+            curves[ch][sz(i)] = std::clamp(curve[sz(i)] * gain, 0.0, 255.0);
+            lut[ch][sz(i)] = clamp8(curves[ch][sz(i)]);
+            curveIsIdentity = curveIsIdentity && lut[ch][sz(i)] == i;
+        }
     }
 
     // Saturation and hue as one luminance-preserving 3x3 matrix.
@@ -499,14 +369,27 @@ void adjustColor(RgbaImage& img, const ColorAdjust& a)
     const double satM[3][3] = {{0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s},
                                {0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s},
                                {0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s}};
-    double m[3][3];
     for (int r = 0; r < 3; ++r) {
         for (int col = 0; col < 3; ++col) {
-            m[r][col] = satM[r][0] * hueM[0][col] + satM[r][1] * hueM[1][col] + satM[r][2] * hueM[2][col];
+            t.m[sz(r)][sz(col)] = satM[r][0] * hueM[0][col] + satM[r][1] * hueM[1][col] + satM[r][2] * hueM[2][col];
         }
     }
-    const bool matrixIsIdentity = std::abs(s - 1.0) < 1e-12 && std::abs(a.hue) < 1e-12;
-    if (curveIsIdentity && matrixIsIdentity) {
+    t.matrixIsIdentity = std::abs(s - 1.0) < 1e-12 && std::abs(a.hue) < 1e-12;
+    t.curveIsIdentity = curveIsIdentity;
+    return t;
+}
+
+void adjustColor(RgbaImage& img, const ColorAdjust& a)
+{
+    if (a.isIdentity()) {
+        return;
+    }
+    const ColorAdjustTables t = prepareColorAdjust(a);
+    const auto& curves = t.curves;
+    const auto& lut = t.lut;
+    const auto& m = t.m;
+    const bool matrixIsIdentity = t.matrixIsIdentity;
+    if (t.curveIsIdentity && matrixIsIdentity) {
         return;
     }
     const auto pixelCount = static_cast<int>(img.pixels.size() / 4);
@@ -517,14 +400,14 @@ void adjustColor(RgbaImage& img, const ColorAdjust& a)
             continue;
         }
         if (matrixIsIdentity) {
-            p[0] = lut[p[0]];
-            p[1] = lut[p[1]];
-            p[2] = lut[p[2]];
+            p[0] = lut[0][p[0]];
+            p[1] = lut[1][p[1]];
+            p[2] = lut[2][p[2]];
             continue;
         }
-        const double r = curve[p[0]];
-        const double gg = curve[p[1]];
-        const double b = curve[p[2]];
+        const double r = curves[0][p[0]];
+        const double gg = curves[1][p[1]];
+        const double b = curves[2][p[2]];
         p[0] = clamp8(m[0][0] * r + m[0][1] * gg + m[0][2] * b);
         p[1] = clamp8(m[1][0] * r + m[1][1] * gg + m[1][2] * b);
         p[2] = clamp8(m[2][0] * r + m[2][1] * gg + m[2][2] * b);
@@ -532,15 +415,21 @@ void adjustColor(RgbaImage& img, const ColorAdjust& a)
     });
 }
 
-void blurImage(RgbaImage& img, double radiusX, double radiusY, bool expand, int* padXOut, int* padYOut)
+std::vector<int> boxRadiiForBlur(double radius, int passes)
 {
-    const auto rx = boxesForRadius(radiusX);
-    const auto ry = boxesForRadius(radiusY);
+    return boxesForRadius(radius, std::clamp(passes, 1, 6));
+}
+
+void blurImage(RgbaImage& img, double radiusX, double radiusY, bool expand, int* padXOut, int* padYOut, int passes)
+{
+    passes = std::clamp(passes, 1, 6);
+    const auto rx = boxesForRadius(radiusX, passes);
+    const auto ry = boxesForRadius(radiusY, passes);
     int padX = 0;
     int padY = 0;
     if (expand) {
-        padX = rx[0] + rx[1] + rx[2];
-        padY = ry[0] + ry[1] + ry[2];
+        padX = sum(rx);
+        padY = sum(ry);
     }
     if (padXOut) {
         *padXOut = padX;
@@ -548,7 +437,7 @@ void blurImage(RgbaImage& img, double radiusX, double radiusY, bool expand, int*
     if (padYOut) {
         *padYOut = padY;
     }
-    if (img.empty() || (padX == 0 && padY == 0 && rx[0] + rx[1] + rx[2] == 0 && ry[0] + ry[1] + ry[2] == 0)) {
+    if (img.empty() || (padX == 0 && padY == 0 && sum(rx) == 0 && sum(ry) == 0)) {
         return;
     }
     if (img.width + 2 * padX > kMaxSide || img.height + 2 * padY > kMaxSide) {
@@ -559,7 +448,7 @@ void blurImage(RgbaImage& img, double radiusX, double radiusY, bool expand, int*
     img = fromPremul(b);
 }
 
-void sharpenImage(RgbaImage& img, double amount, double radiusX, double radiusY)
+void sharpenImage(RgbaImage& img, double amount, double radiusX, double radiusY, double threshold)
 {
     if (img.empty() || amount <= 0.0) {
         return;
@@ -568,6 +457,14 @@ void sharpenImage(RgbaImage& img, double amount, double radiusX, double radiusY)
     blurImage(blurred, radiusX, radiusY, false);
     parallelFor(static_cast<int>(img.pixels.size() / 4), 16384, [&](int p0, int p1) {
         for (std::size_t i = sz(p0) * 4; i < sz(p1) * 4; i += 4) {
+            if (threshold > 0.0) {
+                // Only edges: skip where the local contrast is below the threshold (noise, skin).
+                const double d = std::abs(luma709(img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]) -
+                                          luma709(blurred.pixels[i], blurred.pixels[i + 1], blurred.pixels[i + 2]));
+                if (d < threshold) {
+                    continue;
+                }
+            }
             for (std::size_t c = 0; c < 3; ++c) {
                 const double v = img.pixels[i + c];
                 img.pixels[i + c] = clamp8(v + amount * (v - blurred.pixels[i + c]));
@@ -577,10 +474,31 @@ void sharpenImage(RgbaImage& img, double amount, double radiusX, double radiusY)
 }
 
 RgbaImage resampleAffine(const RgbaImage& src, int outWidth, int outHeight, double a, double b, double c, double d,
-                         double e, double f)
+                         double e, double f, bool nearest)
 {
     RgbaImage out(std::max(1, outWidth), std::max(1, outHeight), 0, 0, 0, 0);
     if (src.empty()) {
+        return out;
+    }
+    if (nearest) {
+        // Pixel art / dot look: each output pixel copies the source pixel it falls in.
+        parallelFor(out.height, 16, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y) {
+                std::uint8_t* dst = out.pixel(0, y);
+                const double py = y + 0.5;
+                double u = a * 0.5 + b * py + c;
+                double v = d * 0.5 + e * py + f;
+                for (int x = 0; x < out.width; ++x, dst += 4, u += a, v += d) {
+                    const double fu = std::floor(u);
+                    const double fv = std::floor(v);
+                    if (fu < 0 || fv < 0 || fu >= src.width || fv >= src.height) {
+                        continue;
+                    }
+                    const std::uint8_t* s = src.pixel(static_cast<int>(fu), static_cast<int>(fv));
+                    std::copy(s, s + 4, dst);
+                }
+            }
+        });
         return out;
     }
     // Premultiplied float copy with a one pixel transparent border, so the

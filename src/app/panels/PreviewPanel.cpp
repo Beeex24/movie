@@ -7,6 +7,7 @@
 #include "preview/PreviewInteraction.h"
 #include "preview/PreviewPresenter.h"
 #include "preview/PreviewView.h"
+#include "theme/Icons.h"
 #include "timeline/TimelineController.h"
 
 #include "destiny/core/Timecode.h"
@@ -28,7 +29,7 @@ PreviewPanel::PreviewPanel(ActionManager& actions, AppSession& session, QWidget*
     m_presenter = new PreviewPresenter(session, this);
     m_view = createPreviewView(this);
     m_view->setCanvasSize(m_presenter->canvasSize());
-    new PreviewInteraction(session, *m_presenter, *m_view); // owned by the view widget
+    m_interaction = new PreviewInteraction(session, *m_presenter, *m_view); // owned by the view widget
     connect(m_presenter, &PreviewPresenter::frameShown, this, [this](const QImage& image) { m_view->setFrame(image); });
     connect(&session, &AppSession::settingsChanged, this, [this] { m_view->setCanvasSize(m_presenter->canvasSize()); });
 
@@ -55,6 +56,48 @@ PreviewPanel::PreviewPanel(ActionManager& actions, AppSession& session, QWidget*
     connect(&session.timelineController(), &TimelineController::playheadChanged, timecode, updateTimecode);
     connect(&session, &AppSession::settingsChanged, timecode, updateTimecode);
     row->addWidget(timecode);
+    row->addSpacing(10);
+
+    // 3D tools: camera operation mode and the gizmo of extended objects.
+    auto* cameraMode = new QToolButton(bar);
+    cameraMode->setObjectName(QStringLiteral("preview.cameraMode"));
+    cameraMode->setIcon(makeIcon(IconId::Camera));
+    cameraMode->setText(tr("カメラ操作"));
+    cameraMode->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    cameraMode->setCheckable(true);
+    cameraMode->setAutoRaise(true);
+    cameraMode->setToolTip(tr("カメラ操作モード：プレビューのドラッグでカメラを回し（注視点があればその周りを回る）、"
+                              "Shift+ドラッグで移動、ホイールでズーム、Ctrl+ホイールで前後に移動。Esc で終了"));
+    connect(cameraMode, &QToolButton::toggled, m_interaction, &PreviewInteraction::setCameraMode);
+    connect(m_interaction, &PreviewInteraction::cameraModeChanged, cameraMode, &QToolButton::setChecked);
+    auto* cameraReset = new QToolButton(bar);
+    cameraReset->setObjectName(QStringLiteral("preview.cameraReset"));
+    cameraReset->setIcon(makeIcon(IconId::Reset));
+    cameraReset->setAutoRaise(true);
+    cameraReset->setToolTip(tr("カメラを初期位置に戻す（再生位置のカメラ。対象レイヤー数はそのまま）"));
+    connect(cameraReset, &QToolButton::clicked, m_interaction, [this] { m_interaction->resetCamera(); });
+    auto* gizmo = new QToolButton(bar);
+    gizmo->setObjectName(QStringLiteral("preview.gizmo"));
+    gizmo->setText(tr("Gizmo"));
+    gizmo->setCheckable(true);
+    gizmo->setChecked(m_interaction->gizmoVisible());
+    gizmo->setAutoRaise(true);
+    gizmo->setToolTip(tr("選択中の拡張描画（3D）のオブジェクトに、X・Y・Z の操作つまみを表示する"));
+    connect(gizmo, &QToolButton::toggled, m_interaction, &PreviewInteraction::setGizmoVisible);
+    auto* gizmoMode = new QComboBox(bar);
+    gizmoMode->setObjectName(QStringLiteral("preview.gizmoMode"));
+    gizmoMode->addItem(tr("移動"), static_cast<int>(GizmoMode::Move));
+    gizmoMode->addItem(tr("回転"), static_cast<int>(GizmoMode::Rotate));
+    gizmoMode->addItem(tr("拡縮"), static_cast<int>(GizmoMode::Scale));
+    gizmoMode->setToolTip(tr("Gizmo の種類（Shift：拡縮は X・Y・Z を同時に、回転は 15° ずつ）"));
+    connect(gizmoMode, &QComboBox::currentIndexChanged, m_interaction, [this, gizmoMode] {
+        m_interaction->setGizmoMode(static_cast<GizmoMode>(gizmoMode->currentData().toInt()));
+    });
+    connect(gizmo, &QToolButton::toggled, gizmoMode, &QComboBox::setEnabled);
+    for (QWidget* w : {static_cast<QWidget*>(cameraMode), static_cast<QWidget*>(cameraReset),
+                       static_cast<QWidget*>(gizmo), static_cast<QWidget*>(gizmoMode)}) {
+        row->addWidget(w);
+    }
     row->addStretch(1);
 
     using namespace action_ids;

@@ -1,6 +1,7 @@
 #include "AppSession.h"
 
 #include "destiny/model/Backup.h"
+#include "destiny/render/EffectDefinition.h"
 
 #include "media/MediaImportController.h"
 #include "media/MediaLibraryModel.h"
@@ -19,8 +20,17 @@
 
 namespace destiny::ui {
 
+namespace {
+/// Built-in effects must be known before any project is opened or rendered.
+QObject* registeringEffects(QObject* parent)
+{
+    render::registerBuiltinEffects();
+    return parent;
+}
+} // namespace
+
 AppSession::AppSession(QObject* parent)
-    : QObject(parent),
+    : QObject(registeringEffects(parent)),
       m_thumbnails(std::make_unique<ThumbnailCache>()),
       m_waveforms(std::make_unique<WaveformCache>()),
       m_libraryModel(std::make_unique<MediaLibraryModel>(m_project.assets(), *m_thumbnails)),
@@ -247,6 +257,15 @@ void AppSession::afterProjectReplaced()
     emit settingsChanged();
     emit timelineChanged();
     emit historyChanged();
+}
+
+void AppSession::setRenderSettings(const RenderSettings& settings)
+{
+    if (settings == m_renderSettings) {
+        return;
+    }
+    m_renderSettings = settings;
+    emit renderSettingsChanged();
 }
 
 } // namespace destiny::ui

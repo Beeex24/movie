@@ -1,7 +1,9 @@
 /build/
 /out/
 /.vs/
-/.vscode/
+/.vscode/*
+!/.vscode/tasks.json
+!/.vscode/extensions.json
 /.idea/
 CMakeUserPresets.json
 *.user

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -8,22 +9,39 @@
 namespace destiny::model {
 
 /// How the value moves from a keyframe to the next one.
-/// New curves (e.g. Bezier) are added as enum values + a case in ease().
 enum class Interpolation {
     Linear,
     Hold,      ///< keeps the value until the next keyframe (jump)
     EaseIn,    ///< starts slowly (cubic)
     EaseOut,   ///< ends slowly (cubic)
     EaseInOut, ///< starts and ends slowly (cubic)
+    /// A smooth curve through the keyframes (Catmull-Rom: the speed at a
+    /// keyframe follows its neighbours, so motion does not stop or jerk at
+    /// keyframes; it may overshoot slightly between very uneven keyframes).
+    Smooth,
+    /// Timing curve with two control points (Keyframe::bezier, like CSS
+    /// cubic-bezier(x1, y1, x2, y2)).
+    Bezier,
 };
 
-/// Progress 0..1 between two keyframes mapped through the curve.
+/// Progress 0..1 between two keyframes mapped through the curve (Smooth is
+/// linear here: it needs the neighbouring keyframes, see Animation::valueAt;
+/// Bezier uses the default control points: use bezierEase).
 [[nodiscard]] double ease(Interpolation interp, double t) noexcept;
+
+/// Control points (x1, y1, x2, y2) of a Bezier timing curve from (0, 0) to
+/// (1, 1). x1 and x2 must be in [0, 1] (time only moves forward); y may
+/// leave [0, 1] (overshoot), within [-2, 3].
+using BezierHandles = std::array<double, 4>;
+inline constexpr BezierHandles kDefaultBezier{0.25, 0.1, 0.25, 1.0}; ///< CSS "ease"
+[[nodiscard]] double bezierEase(const BezierHandles& h, double t) noexcept;
+[[nodiscard]] bool validBezier(const BezierHandles& h) noexcept;
 
 struct Keyframe {
     std::int64_t frame = 0; ///< relative to the clip's first frame (moves with the clip)
     double value = 0.0;
     Interpolation interp = Interpolation::Linear; ///< curve towards the next keyframe
+    BezierHandles bezier = kDefaultBezier;        ///< used when interp is Bezier
 
     friend bool operator==(const Keyframe&, const Keyframe&) = default;
 };

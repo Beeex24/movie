@@ -1,5 +1,5 @@
 #include "destiny/render/AudioPlan.h"
-#include "destiny/render/Effects.h"
+#include "destiny/render/EffectDefinition.h"
 
 #include "destiny/model/Animate.h"
 
@@ -45,15 +45,17 @@ AudioTimeline buildAudioTimeline(const Project& project)
             } else {
                 ref.gain *= c.volume;
             }
+            // Audio effects that scale the volume (registered gains, e.g. 音量調整).
             for (const Effect& e : c.effects) {
-                if (!e.enabled || e.type != effect_type::kVolume) {
+                const AudioGainDefinition* g = e.enabled ? findAudioGain(e.type) : nullptr;
+                if (!g) {
                     continue;
                 }
-                const auto it = e.animations.find("gain");
+                const auto it = e.animations.find(g->param);
                 if (it != e.animations.end() && !it->second.empty()) {
-                    ref.curves.push_back({it->second, 0.01, 0.0, 400.0});
+                    ref.curves.push_back({it->second, g->scale, g->min, g->max});
                 } else {
-                    ref.gain *= std::clamp(e.value("gain", 100), 0.0, 400.0) / 100.0;
+                    ref.gain *= std::clamp(e.value(g->param, 0.0), g->min, g->max) * g->scale;
                 }
             }
             if (ref.gain <= 0.0) {

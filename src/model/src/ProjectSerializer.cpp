@@ -215,8 +215,19 @@ const char* alignToString(TextAlign a)
 
 json transformToJson(const Transform& t)
 {
-    return {{"x", t.x},           {"y", t.y},           {"scaleX", t.scaleX},
-            {"scaleY", t.scaleY}, {"rotation", t.rotation}, {"opacity", t.opacity}};
+    return {{"x", t.x},
+            {"y", t.y},
+            {"scaleX", t.scaleX},
+            {"scaleY", t.scaleY},
+            {"rotation", t.rotation},
+            {"opacity", t.opacity},
+            {"z", t.z},
+            {"rotationX", t.rotationX},
+            {"rotationY", t.rotationY},
+            {"scaleZ", t.scaleZ},
+            {"anchorX", t.anchorX},
+            {"anchorY", t.anchorY},
+            {"anchorZ", t.anchorZ}};
 }
 
 Transform transformFromJson(const json& j)
@@ -228,7 +239,50 @@ Transform transformFromJson(const json& j)
     t.scaleY = j.value("scaleY", 1.0);
     t.rotation = j.value("rotation", 0.0);
     t.opacity = j.value("opacity", 1.0);
+    t.z = j.value("z", 0.0);
+    t.rotationX = j.value("rotationX", 0.0);
+    t.rotationY = j.value("rotationY", 0.0);
+    t.scaleZ = j.value("scaleZ", 1.0);
+    t.anchorX = j.value("anchorX", 0.0);
+    t.anchorY = j.value("anchorY", 0.0);
+    t.anchorZ = j.value("anchorZ", 0.0);
     return t;
+}
+
+json cameraToJson(const CameraSettings& c)
+{
+    return {{"x", c.x},
+            {"y", c.y},
+            {"z", c.z},
+            {"rotationX", c.rotationX},
+            {"rotationY", c.rotationY},
+            {"rotationZ", c.rotationZ},
+            {"focalLength", c.focalLength},
+            {"zoom", c.zoom},
+            {"useTarget", c.useTarget},
+            {"targetX", c.targetX},
+            {"targetY", c.targetY},
+            {"targetZ", c.targetZ},
+            {"targetLayers", c.targetLayers}};
+}
+
+CameraSettings cameraFromJson(const json& j)
+{
+    CameraSettings c;
+    c.x = j.value("x", c.x);
+    c.y = j.value("y", c.y);
+    c.z = j.value("z", c.z);
+    c.rotationX = j.value("rotationX", c.rotationX);
+    c.rotationY = j.value("rotationY", c.rotationY);
+    c.rotationZ = j.value("rotationZ", c.rotationZ);
+    c.focalLength = j.value("focalLength", c.focalLength);
+    c.zoom = j.value("zoom", c.zoom);
+    c.useTarget = j.value("useTarget", c.useTarget);
+    c.targetX = j.value("targetX", c.targetX);
+    c.targetY = j.value("targetY", c.targetY);
+    c.targetZ = j.value("targetZ", c.targetZ);
+    c.targetLayers = j.value("targetLayers", c.targetLayers);
+    return c;
 }
 
 json textStyleToJson(const TextStyle& s)
@@ -292,7 +346,11 @@ json animationsToJson(const std::map<std::string, Animation>& animations)
         }
         json keys = json::array();
         for (const auto& k : anim.keys) {
-            keys.push_back({{"frame", k.frame}, {"value", k.value}, {"interp", toString(k.interp)}});
+            json kj = {{"frame", k.frame}, {"value", k.value}, {"interp", toString(k.interp)}};
+            if (k.interp == Interpolation::Bezier) {
+                kj["bezier"] = {k.bezier[0], k.bezier[1], k.bezier[2], k.bezier[3]};
+            }
+            keys.push_back(std::move(kj));
         }
         out[path] = keys;
     }
@@ -313,6 +371,18 @@ std::map<std::string, Animation> animationsFromJson(const json& j)
                 fail("不明な補間方式です");
             }
             k.interp = *interp;
+            if (kj.contains("bezier")) {
+                const auto& b = kj.at("bezier");
+                if (!b.is_array() || b.size() != 4) {
+                    fail("ベジェ曲線の制御点が不正です");
+                }
+                for (std::size_t i = 0; i < 4; ++i) {
+                    k.bezier[i] = b.at(i).get<double>();
+                }
+                if (!validBezier(k.bezier)) {
+                    fail("ベジェ曲線の制御点が範囲外です");
+                }
+            }
             if (!std::isfinite(k.value)) {
                 fail("キーフレームの値が不正です");
             }
@@ -335,19 +405,28 @@ json effectsToJson(const std::vector<Effect>& effects)
         const EffectInfo* info = findEffectInfo(e.type);
         json params = json::object();
         for (const auto& [key, value] : e.params) {
-            const EffectParamInfo* p = info ? info->param(key) : nullptr;
+            const EffectParamInfo* p = info ? info->paramForNumericKey(key) : nullptr;
             if (p && p->type == EffectParamType::Bool) {
                 params[key] = value >= 0.5;
+            } else if (p && p->type == EffectParamType::Color) {
+                params[key] = colorToString(static_cast<std::uint32_t>(value)); // "#RRGGBBAA"
             } else {
                 params[key] = value;
             }
         }
-        out.push_back({{"id", e.id.toString()},
-                       {"type", e.type},
-                       {"version", e.version},
-                       {"enabled", e.enabled},
-                       {"params", params},
-                       {"animations", animationsToJson(e.animations)}});
+        for (const auto& [key, value] : e.text) {
+            params[key] = value; // text parameters (and strings of unknown effects) as strings
+        }
+        json ej = {{"id", e.id.toString()},
+                   {"type", e.type},
+                   {"version", e.version},
+                   {"enabled", e.enabled},
+                   {"params", params},
+                   {"animations", animationsToJson(e.animations)}};
+        if (!e.name.empty()) {
+            ej["name"] = e.name;
+        }
+        out.push_back(std::move(ej));
     }
     return out;
 }
@@ -364,12 +443,26 @@ std::vector<Effect> effectsFromJson(const json& j)
         }
         e.version = ej.value("version", 1);
         e.enabled = ej.value("enabled", true);
+        e.name = ej.value("name", "");
+        const EffectInfo* info = findEffectInfo(e.type);
         if (ej.contains("params")) {
             for (const auto& [key, value] : ej.at("params").items()) {
+                const EffectParamInfo* p = info ? info->paramForNumericKey(key) : nullptr;
                 if (value.is_boolean()) {
                     e.params[key] = value.get<bool>() ? 1.0 : 0.0;
                 } else if (value.is_number()) {
                     e.params[key] = value.get<double>();
+                } else if (value.is_string()) {
+                    const std::string s = value.get<std::string>();
+                    if (p && p->type == EffectParamType::Color) {
+                        const auto rgba = colorFromString(s);
+                        if (!rgba) {
+                            fail("色の値が不正です：" + s);
+                        }
+                        e.params[key] = static_cast<double>(*rgba);
+                    } else {
+                        e.text[key] = s; // text parameter (or a string of an unknown effect: kept)
+                    }
                 } // other value kinds (from future versions) are ignored
             }
         }
@@ -384,7 +477,7 @@ std::vector<Effect> effectsFromJson(const json& j)
 
 json clipToJson(const Clip& c)
 {
-    return {{"id", c.id.toString()},
+    json j = {{"id", c.id.toString()},
             {"kind", toString(c.kind)},
             {"name", c.name},
             {"asset", idOrNull(c.asset)},
@@ -395,11 +488,21 @@ json clipToJson(const Clip& c)
             {"enabled", c.enabled},
             {"text", c.text},
             {"transform", transformToJson(c.transform)},
+            {"renderMode", c.renderMode == RenderMode::Extended ? "extended" : "standard"},
+            {"cameraExcluded", c.cameraExcluded},
             {"fade", {{"in", c.fade.inFrames}, {"out", c.fade.outFrames}}},
             {"volume", c.volume},
             {"textStyle", textStyleToJson(c.textStyle)},
             {"effects", effectsToJson(c.effects)},
             {"animations", animationsToJson(c.animations)}};
+    if (c.kind == ClipKind::Camera) {
+        j["camera"] = cameraToJson(c.camera);
+    }
+    if (c.transitionIn) {
+        j["transitionIn"] = {{"duration", c.transitionIn->duration},
+                             {"effect", effectsToJson({c.transitionIn->effect}).at(0)}};
+    }
+    return j;
 }
 
 Clip clipFromJson(const json& j)
@@ -426,6 +529,18 @@ Clip clipFromJson(const json& j)
     if (j.contains("transform")) {
         c.transform = transformFromJson(j.at("transform"));
     }
+    if (c.kind == ClipKind::Camera && j.contains("camera")) {
+        c.camera = cameraFromJson(j.at("camera"));
+    }
+    c.cameraExcluded = j.value("cameraExcluded", false);
+    if (j.contains("renderMode")) {
+        const std::string mode = j.at("renderMode").get<std::string>();
+        if (mode == "extended") {
+            c.renderMode = RenderMode::Extended;
+        } else if (mode != "standard") {
+            fail("不明な描画方式です: " + mode);
+        }
+    }
     if (j.contains("fade")) {
         c.fade.inFrames = j.at("fade").value("in", std::int64_t{0});
         c.fade.outFrames = j.at("fade").value("out", std::int64_t{0});
@@ -439,6 +554,13 @@ Clip clipFromJson(const json& j)
     }
     if (j.contains("animations")) {
         c.animations = animationsFromJson(j.at("animations"));
+    }
+    if (j.contains("transitionIn") && !j.at("transitionIn").is_null()) {
+        const json& tj = j.at("transitionIn");
+        Transition t;
+        t.duration = tj.at("duration").get<std::int64_t>();
+        t.effect = effectsFromJson(json::array({tj.at("effect")})).at(0);
+        c.transitionIn = std::move(t);
     }
     return c;
 }
@@ -518,6 +640,29 @@ void migrate_3_to_4(json& /*doc*/) {}
 /// missing = none). Nothing to convert.
 void migrate_4_to_5(json& /*doc*/) {}
 
+/// v5 -> v6 (effect system): effects gained "name", and "params" may hold
+/// strings (text parameters, colors as "#RRGGBBAA"). Nothing to convert.
+void migrate_5_to_6(json& /*doc*/) {}
+/// v6 -> v7 (effect phase 6): clips gained "transitionIn" (シーンチェンジ;
+/// missing = none). Nothing to convert; the version marks files that older
+/// versions would open without their transitions.
+void migrate_6_to_7(json& /*doc*/) {}
+/// v7 -> v8 (camera phase 1): clips gained "renderMode" (missing = standard)
+/// and the 3D placement values (missing = 0, scaleZ 1). Nothing to convert;
+/// the version keeps older versions from dropping the 3D placement.
+void migrate_7_to_8(json& /*doc*/) {}
+/// v8 -> v9 (camera phase 3): clips of kind "camera" with "camera"
+/// settings. Nothing to convert (older files have no cameras).
+void migrate_8_to_9(json& /*doc*/) {}
+/// v9 -> v10 (camera phase 4): clips gained "cameraExcluded" (missing =
+/// false) and "targetLayers" of cameras limits what they film. Nothing to
+/// convert; older versions would film excluded objects.
+void migrate_9_to_10(json& /*doc*/) {}
+/// v10 -> v11 (camera phase 6): camera values can be keyframed
+/// ("camera.x" ...), keyframes gained the curves "smooth" and "bezier"
+/// (with "bezier": [x1, y1, x2, y2]). Nothing to convert.
+void migrate_10_to_11(json& /*doc*/) {}
+
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
 void migrate(json& doc)
@@ -529,6 +674,12 @@ void migrate(json& doc)
         case 2: migrate_2_to_3(doc); break;
         case 3: migrate_3_to_4(doc); break;
         case 4: migrate_4_to_5(doc); break;
+        case 5: migrate_5_to_6(doc); break;
+        case 6: migrate_6_to_7(doc); break;
+        case 7: migrate_7_to_8(doc); break;
+        case 8: migrate_8_to_9(doc); break;
+        case 9: migrate_9_to_10(doc); break;
+        case 10: migrate_10_to_11(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

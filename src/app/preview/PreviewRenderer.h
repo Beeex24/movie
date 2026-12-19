@@ -10,6 +10,7 @@
 #include <QImage>
 #include <QObject>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
@@ -41,6 +42,8 @@ public:
     ~PreviewRenderer() override;
 
     void request(RenderRequest request);
+    /// Effect cache size of the renderer thread (applied before its next frame).
+    void setEffectCacheLimit(std::size_t bytes) { m_cacheLimit = bytes; }
 
 signals:
     /// Emitted on the thread that owns this object (the UI thread).
@@ -57,6 +60,7 @@ private:
     bool m_stop = false;
 
     std::unique_ptr<FrameRenderer> m_frames; ///< touched only by the renderer thread
+    std::atomic<std::size_t> m_cacheLimit{FrameRenderer::kDefaultEffectCacheBytes};
 };
 
 } // namespace destiny::ui

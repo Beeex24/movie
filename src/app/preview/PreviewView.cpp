@@ -36,12 +36,59 @@ void paintPreview(QPainter& p, const QSize& area, const QImage& image, const QSi
     p.setPen(c.border);
     p.drawRect(target.adjusted(-1, -1, 0, 0));
 
-    if (overlay.outlines.empty()) {
+    if (!overlay.info.isEmpty()) {
+        // A text strip at the top of the picture (camera mode).
+        QFont f = p.font();
+        f.setPointSizeF(f.pointSizeF() * 0.95);
+        p.setFont(f);
+        const QFontMetrics fm(f);
+        const QString text = fm.elidedText(overlay.info, Qt::ElideRight, static_cast<int>(target.width()) - 16);
+        const QRectF box(target.left() + 6, target.top() + 6, fm.horizontalAdvance(text) + 14, fm.height() + 8);
+        p.fillRect(box, QColor(0, 0, 0, 170));
+        p.setPen(QColor(235, 235, 235));
+        p.drawText(box, Qt::AlignCenter, text);
+    }
+    if (overlay.outlines.empty() && overlay.lines.empty()) {
         return;
     }
     const QTransform map = canvasToWidget(area, source);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setClipRect(target.adjusted(-12, -40, 12, 12));
+    // 3D gizmo: under the outlines, each line with a dark edge.
+    for (const auto& line : overlay.lines) {
+        const QPolygonF w = map.map(line.points);
+        const double width = line.highlighted ? 3.5 : 2.2;
+        for (const auto& [pen, wid] : {std::pair{QColor(0, 0, 0, 150), width + 2.0},
+                                      std::pair{line.highlighted ? line.color.lighter(140) : line.color, width}}) {
+            p.setPen(QPen(pen, wid, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            if (line.closed) {
+                p.drawPolygon(w);
+            } else {
+                p.drawPolyline(w);
+            }
+        }
+        if (w.size() >= 2 && (line.arrowHead || line.squareHead)) {
+            const QPointF end = w.back();
+            const QPointF dir = end - w[w.size() - 2];
+            const double len = std::hypot(dir.x(), dir.y());
+            p.setPen(QPen(QColor(0, 0, 0, 150), 1.5));
+            p.setBrush(line.highlighted ? line.color.lighter(140) : line.color);
+            if (line.squareHead) {
+                p.drawRect(QRectF(end - QPointF(5, 5), QSizeF(10, 10)));
+            } else if (len > 0) {
+                const QPointF u = dir / len;
+                const QPointF n(-u.y(), u.x());
+                QPolygonF head;
+                head << end + u * 9.0 << end + n * 5.0 << end - n * 5.0;
+                p.drawPolygon(head);
+            }
+        }
+    }
+    if (overlay.outlines.empty()) {
+        return;
+    }
+    p.setBrush(Qt::NoBrush);
     for (const QPolygonF& poly : overlay.outlines) {
         p.setPen(QPen(QColor(0, 0, 0, 140), 3));
         p.drawPolygon(map.map(poly));
@@ -58,6 +105,19 @@ void paintPreview(QPainter& p, const QSize& area, const QImage& image, const QSi
         p.drawEllipse(rot, 5.5, 5.5);
         for (const QPointF& corner : poly) {
             p.drawRect(QRectF(corner - QPointF(4.5, 4.5), QSizeF(9, 9)));
+        }
+    }
+    // Effect points: a ring with a cross, visible on light and dark pictures.
+    for (const QPointF& point : overlay.points) {
+        const QPointF w = map.map(point);
+        for (const auto& [pen, width] : {std::pair{QColor(0, 0, 0, 150), 3.5}, std::pair{c.accent, 1.5}}) {
+            p.setPen(QPen(pen, width));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(w, 7.0, 7.0);
+            p.drawLine(w - QPointF(12, 0), w - QPointF(3, 0));
+            p.drawLine(w + QPointF(3, 0), w + QPointF(12, 0));
+            p.drawLine(w - QPointF(0, 12), w - QPointF(0, 3));
+            p.drawLine(w + QPointF(0, 3), w + QPointF(0, 12));
         }
     }
 }

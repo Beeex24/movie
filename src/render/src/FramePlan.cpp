@@ -1,4 +1,7 @@
 #include "destiny/render/FramePlan.h"
+
+#include "destiny/model/CameraTargets.h"
+#include "destiny/render/EffectDefinition.h"
 #include "destiny/render/Parallel.h"
 
 #include "destiny/core/MulDiv.h"
@@ -48,6 +51,104 @@ Rect centeredRect(double centerX, double centerY, int width, int height)
             width, height};
 }
 
+namespace {
+
+struct PlanSetup {
+    const Project& project;
+    int canvasWidth;
+    int canvasHeight;
+    double canvasScale;
+    int maxSide;
+};
+
+/// The layer of `clip` at `frame`; false when there is nothing to draw.
+/// `continued`: the clip is drawn past its end (outgoing picture of a
+/// transition): fades are evaluated at its last frame and the source time
+/// stops at the last frame of the media.
+bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool continued, Layer& layer)
+{
+    if (!isVisual(clip.kind)) {
+        return false; // camera control objects are not drawn
+    }
+    const auto& st = s.project.settings;
+    const FrameRate& rate = st.frameRate;
+    const MediaLibrary& lib = s.project.assets();
+    const double canvasScale = s.canvasScale;
+    const Transform t = transformAt(clip, static_cast<double>(frame - clip.start));
+    layer.clip = clip.id;
+    layer.asset = clip.asset;
+    layer.centerX = s.canvasWidth / 2.0 + t.x * canvasScale;
+    layer.centerY = s.canvasHeight / 2.0 + t.y * canvasScale;
+    layer.rotation = t.rotation;
+    if (clip.renderMode == RenderMode::Extended) {
+        layer.space = defaultPlacement(t, canvasScale, s.canvasWidth, s.canvasHeight);
+        layer.rotation = 0.0; // in the placement
+    }
+    const std::int64_t fadeFrame = continued ? std::min(frame, clip.end() - 1) : frame;
+    layer.opacity = std::clamp(t.opacity * fadeFactor(clip, fadeFrame), 0.0, 1.0);
+    if (layer.opacity <= 0.0) {
+        return false; // fully transparent: nothing to decode
+    }
+    for (const auto& e : clip.effects) {
+        if (e.enabled) {
+            layer.effects.push_back(effectAt(e, static_cast<double>(frame - clip.start)));
+        }
+    }
+    const double fps = rate.rational().toDouble();
+    if (!layer.effects.empty()) { // otherwise identical plans stay equal (no re-render)
+        layer.effectContext.localSeconds = static_cast<double>(frame - clip.start) / fps;
+        layer.effectContext.remainingSeconds = std::max(0.0, static_cast<double>(clip.end() - 1 - frame) / fps);
+        layer.effectContext.scaleX = t.scaleX * canvasScale;
+        layer.effectContext.scaleY = t.scaleY * canvasScale;
+        layer.effectContext.seed = std::hash<Uuid>{}(clip.id);
+    }
+
+    if (clip.kind == ClipKind::Text) {
+        layer.kind = LayerKind::Text;
+        layer.text = clip.text;
+        layer.textStyle = clip.textStyle;
+        layer.textScaleX = t.scaleX * canvasScale;
+        layer.textScaleY = t.scaleY * canvasScale;
+        layer.rect = centeredRect(layer.centerX, layer.centerY, 0, 0);
+        return true;
+    }
+
+    const MediaAsset* asset = clip.asset ? lib.find(*clip.asset) : nullptr;
+    const bool usable = asset && asset->info && asset->info->video && asset->status == AssetStatus::Ready;
+    // Base size: fitted into the project frame, in project pixels.
+    Rect base{0, 0, st.width, st.height};
+    if (asset && asset->info && asset->info->video) {
+        const auto& v = *asset->info->video;
+        base = fitRect(v.displayWidth(), v.displayHeight(), st.width, st.height);
+    }
+    const int w = std::clamp(static_cast<int>(std::lround(base.width * t.scaleX * canvasScale)), 1, s.maxSide);
+    const int h = std::clamp(static_cast<int>(std::lround(base.height * t.scaleY * canvasScale)), 1, s.maxSide);
+    layer.rect = centeredRect(layer.centerX, layer.centerY, w, h);
+
+    if (!usable) {
+        layer.kind = LayerKind::Placeholder;
+        layer.text = asset ? asset->displayName() : clip.name;
+        layer.analyzing = asset && asset->status == AssetStatus::Analyzing;
+        return true;
+    }
+    layer.kind = LayerKind::Picture;
+    if (clip.kind == ClipKind::Video) {
+        const auto offset = frameToTime(frame - clip.start, rate).value_or(Time::zero());
+        layer.sourceTime = clip.sourceIn.checkedAdd(offset).value_or(clip.sourceIn);
+        if (continued && asset->info->duration) {
+            // Past the end of the media: hold its last frame.
+            const auto oneFrame = frameToTime(1, rate).value_or(Time::zero());
+            const auto last = asset->info->duration->checkedSub(oneFrame).value_or(Time::zero());
+            if (last < layer.sourceTime) {
+                layer.sourceTime = last;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasWidth, int canvasHeight)
 {
     FramePlan plan;
@@ -55,103 +156,108 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
     plan.width = canvasWidth;
     plan.height = canvasHeight;
     const auto& st = project.settings;
-    const FrameRate& rate = st.frameRate;
-    const MediaLibrary& lib = project.assets();
     // Preview at reduced resolution: everything is scaled uniformly.
     const double canvasScale = st.width > 0 ? static_cast<double>(canvasWidth) / st.width : 1.0;
+    plan.canvasScale = canvasScale;
     // Upper bound for decoded layer sizes (extreme zoom must not exhaust memory).
     const int maxSide = std::max(16384, 4 * std::max(canvasWidth, canvasHeight));
+    const PlanSetup setup{project, canvasWidth, canvasHeight, canvasScale, maxSide};
+    const auto& tracks = project.mainScene().timeline.tracks;
 
-    for (const Track& track : project.mainScene().timeline.tracks) {
+    // Clips are sorted and never overlap: at most one is active per track.
+    auto activeClip = [frame](const Track& track) -> const Clip* {
         if (track.kind != TrackKind::Video || !track.visible) {
-            continue;
+            return nullptr;
         }
-        // Clips are sorted and never overlap: at most one is active.
         const auto it = std::find_if(track.clips.begin(), track.clips.end(),
                                      [frame](const Clip& c) { return c.start <= frame && frame < c.end(); });
-        if (it == track.clips.end() || !it->enabled) {
+        return it == track.clips.end() || !it->enabled ? nullptr : &*it;
+    };
+
+    // The camera in charge and what it films (model/CameraTargets: the rules).
+    const Timeline& timeline = project.mainScene().timeline;
+    const CameraAssignment assignment = cameraAt(timeline, frame);
+    std::optional<CameraView> camera;
+    if (assignment.camera) {
+        const Clip* c = timeline.findClip(*assignment.camera);
+        // Animated camera: its values at this frame (the same evaluation when
+        // seeking, playing and exporting).
+        camera = cameraViewFor(cameraSettingsAt(*c, static_cast<double>(frame - c->start)), canvasScale, canvasWidth,
+                               canvasHeight);
+        plan.camera = assignment.camera;
+    }
+    auto filmIfTarget = [&](Layer& layer, const Clip& clip, std::size_t trackIndex) {
+        if (camera && layer.space && cameraTargetOf(timeline, assignment, trackIndex, clip) == CameraTarget::Filmed) {
+            layer.space->view = camera->view;
+            layer.space->projection = camera->projection;
+        }
+    };
+
+    for (std::size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
+        const Track& track = tracks[trackIndex];
+        const Clip* active = activeClip(track);
+        if (!active) {
             continue;
         }
-        const Clip& clip = *it;
-        const Transform t = transformAt(clip, static_cast<double>(frame - clip.start));
+        const Clip& clip = *active;
         Layer layer;
-        layer.clip = clip.id;
-        layer.asset = clip.asset;
-        layer.centerX = canvasWidth / 2.0 + t.x * canvasScale;
-        layer.centerY = canvasHeight / 2.0 + t.y * canvasScale;
-        layer.rotation = t.rotation;
-        layer.opacity = std::clamp(t.opacity * fadeFactor(clip, frame), 0.0, 1.0);
-        if (layer.opacity <= 0.0) {
-            continue; // fully transparent: nothing to decode
+        if (!buildLayer(setup, clip, frame, false, layer)) {
+            continue;
         }
-        for (const auto& e : clip.effects) {
-            if (e.enabled) {
-                layer.effects.push_back(effectAt(e, static_cast<double>(frame - clip.start)));
+        filmIfTarget(layer, clip, trackIndex);
+        // シーンチェンジ at the start of the clip.
+        if (clip.transitionIn && findTransitionProcessor(clip.transitionIn->effect.type)) {
+            const std::int64_t length = std::min(clip.transitionIn->duration, clip.duration);
+            const std::int64_t k = frame - clip.start;
+            if (k < length) {
+                layer.transition = clip.transitionIn->effect;
+                layer.transitionProgress = (static_cast<double>(k) + 0.5) / static_cast<double>(length);
+                // The previous clip of the track, if it ends exactly here.
+                for (const Clip& prev : track.clips) {
+                    if (prev.end() == clip.start && prev.enabled && prev.id != clip.id) {
+                        Layer from;
+                        if (buildLayer(setup, prev, frame, true, from)) {
+                            filmIfTarget(from, prev, trackIndex);
+                            layer.transitionFrom.push_back(std::move(from));
+                        }
+                        break;
+                    }
+                }
             }
-        }
-        const double fps = rate.rational().toDouble();
-        if (!layer.effects.empty()) { // otherwise identical plans stay equal (no re-render)
-            layer.effectContext.localSeconds = static_cast<double>(frame - clip.start) / fps;
-        layer.effectContext.remainingSeconds = static_cast<double>(clip.end() - 1 - frame) / fps;
-        layer.effectContext.scaleX = t.scaleX * canvasScale;
-        layer.effectContext.scaleY = t.scaleY * canvasScale;
-        }
-
-        if (clip.kind == ClipKind::Text) {
-            layer.kind = LayerKind::Text;
-            layer.text = clip.text;
-            layer.textStyle = clip.textStyle;
-            layer.textScaleX = t.scaleX * canvasScale;
-            layer.textScaleY = t.scaleY * canvasScale;
-            layer.rect = centeredRect(layer.centerX, layer.centerY, 0, 0);
-            plan.layers.push_back(std::move(layer));
-            continue;
-        }
-
-        const MediaAsset* asset = clip.asset ? lib.find(*clip.asset) : nullptr;
-        const bool usable = asset && asset->info && asset->info->video && asset->status == AssetStatus::Ready;
-        // Base size: fitted into the project frame, in project pixels.
-        Rect base{0, 0, st.width, st.height};
-        if (asset && asset->info && asset->info->video) {
-            const auto& v = *asset->info->video;
-            base = fitRect(v.displayWidth(), v.displayHeight(), st.width, st.height);
-        }
-        const int w = std::clamp(static_cast<int>(std::lround(base.width * t.scaleX * canvasScale)), 1, maxSide);
-        const int h = std::clamp(static_cast<int>(std::lround(base.height * t.scaleY * canvasScale)), 1, maxSide);
-        layer.rect = centeredRect(layer.centerX, layer.centerY, w, h);
-
-        if (!usable) {
-            layer.kind = LayerKind::Placeholder;
-            layer.text = asset ? asset->displayName() : clip.name;
-            layer.analyzing = asset && asset->status == AssetStatus::Analyzing;
-            plan.layers.push_back(std::move(layer));
-            continue;
-        }
-        layer.kind = LayerKind::Picture;
-        if (clip.kind == ClipKind::Video) {
-            const auto offset = frameToTime(frame - clip.start, rate).value_or(Time::zero());
-            layer.sourceTime = clip.sourceIn.checkedAdd(offset).value_or(clip.sourceIn);
         }
         plan.layers.push_back(std::move(layer));
     }
     return plan;
 }
 
-EffectedImage applyLayerEffects(const Layer& layer, RgbaImage image)
+EffectedImage applyLayerEffectsUnrotated(const Layer& layer, RgbaImage image)
 {
     EffectedImage out;
     out.image = std::move(image);
-    if (layer.effects.empty()) {
-        return out;
+    if (!layer.effects.empty()) {
+        applyVideoEffects(out, layer.effects, layer.effectContext);
     }
-    applyVideoEffects(out, layer.effects, layer.effectContext);
-    const double rad = layer.rotation * 3.14159265358979323846 / 180.0;
+    return out;
+}
+
+void rotateOffset(double rotationDegrees, double* offsetX, double* offsetY)
+{
+    if (rotationDegrees == 0.0) {
+        return;
+    }
+    const double rad = rotationDegrees * 3.14159265358979323846 / 180.0;
     const double cs = std::cos(rad);
     const double sn = std::sin(rad);
-    const double ox = out.offsetX;
-    const double oy = out.offsetY;
-    out.offsetX = ox * cs - oy * sn;
-    out.offsetY = ox * sn + oy * cs;
+    const double ox = *offsetX;
+    const double oy = *offsetY;
+    *offsetX = ox * cs - oy * sn;
+    *offsetY = ox * sn + oy * cs;
+}
+
+EffectedImage applyLayerEffects(const Layer& layer, RgbaImage image)
+{
+    EffectedImage out = applyLayerEffectsUnrotated(layer, std::move(image));
+    rotateOffset(layer.rotation, &out.offsetX, &out.offsetY);
     return out;
 }
 
@@ -286,6 +392,47 @@ void compositeTransformed(RgbaImage& canvas, const RgbaImage& layer, double cent
         }
     }
     });
+}
+
+void compositePremultiplied(RgbaImage& canvas, const RgbaImage& picture)
+{
+    if (canvas.width != picture.width || canvas.height != picture.height) {
+        return;
+    }
+    parallelFor(canvas.height, 32, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            std::uint8_t* d = canvas.pixel(0, y);
+            const std::uint8_t* s = picture.pixel(0, y);
+            for (int x = 0; x < canvas.width; ++x, d += 4, s += 4) {
+                const int a = s[3];
+                if (a == 0) {
+                    continue;
+                }
+                const int inv = 255 - a;
+                for (int c = 0; c < 3; ++c) {
+                    d[c] = static_cast<std::uint8_t>(std::min(255, s[c] + (d[c] * inv + 127) / 255));
+                }
+                d[3] = static_cast<std::uint8_t>(std::min(255, a + (d[3] * inv + 127) / 255));
+            }
+        }
+    });
+}
+
+namespace {
+void setDraftLayer(Layer& layer, bool draft)
+{
+    layer.effectContext.draft = draft && !layer.effects.empty(); // no effects: plans stay equal
+    for (Layer& from : layer.transitionFrom) {
+        setDraftLayer(from, draft);
+    }
+}
+} // namespace
+
+void setDraft(FramePlan& plan, bool draft)
+{
+    for (Layer& layer : plan.layers) {
+        setDraftLayer(layer, draft);
+    }
 }
 
 } // namespace destiny::render

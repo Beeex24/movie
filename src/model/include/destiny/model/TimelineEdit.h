@@ -37,6 +37,8 @@ struct ClipOnTrack {
 ///   - a clip's kind matches its track's kind
 ///   - media clips never extend past the end of their source
 ///   - clips on locked tracks are never modified
+struct EffectPreset;
+
 namespace edit {
 
 // ---- clips ------------------------------------------------------------------
@@ -69,6 +71,25 @@ EditResult pasteClips(Timeline& tl, const std::vector<ClipOnTrack>& clips, std::
 // ---- object properties ----------------------------------------------------------
 /// Scale must be in (0, 100], opacity in [0, 1], all values finite.
 EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& transform);
+/// Switches between standard and extended (3D) drawing. Visual objects only.
+/// Every placement value (and its keyframes) is kept: values shared by both
+/// modes stay in effect, the 3D values return when switching back.
+EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode);
+/// Visual objects: excluded from (or included in) camera control.
+EditResult setCameraExcluded(Timeline& tl, const ClipId& id, bool excluded);
+/// Camera control objects only. Values must pass checkCamera.
+EditResult setCamera(Timeline& tl, const ClipId& id, const CameraSettings& camera);
+inline constexpr double kMinFocalLength = 1.0;
+inline constexpr double kMaxFocalLength = 100000.0;
+inline constexpr double kMinCameraZoom = 0.01;
+inline constexpr double kMaxCameraZoom = 100.0;
+inline constexpr int kMaxCameraTargetLayers = 1000;
+/// Empty when valid: positions/angles finite within ±1e6, focal length in
+/// [1, 100000], zoom in [0.01, 100], target layers in [0, 1000].
+[[nodiscard]] std::string checkCamera(const CameraSettings& camera);
+/// Empty when the placement is valid (finite, scales in (0, 100], opacity
+/// in [0, 1], positions and angles within ±1e6); otherwise the reason.
+[[nodiscard]] std::string checkTransform(const Transform& transform);
 /// Fades must fit inside the clip (in + out <= duration).
 EditResult setFade(Timeline& tl, const ClipId& id, const Fade& fade);
 /// Text objects only. Font size in (0, 2000], spacing/outline within sane ranges.
@@ -77,19 +98,31 @@ EditResult setText(Timeline& tl, const ClipId& id, const std::string& text, cons
 EditResult setVolume(Timeline& tl, const ClipId& id, double volume);
 EditResult setClipEnabled(Timeline& tl, const ClipId& id, bool enabled);
 
-// ---- effects -----------------------------------------------------------------
-/// Inserts `effect` into the clip's stack at `index` (clamped; size() = last).
-/// The type must be known and suit the clip (visual vs audio); missing
-/// parameters get defaults, out-of-range values are rejected.
+// ---- effects (see EffectChain.h for the rules; these find the clip and ----
+// ---- refuse locked tracks) -------------------------------------------------
 EditResult addEffect(Timeline& tl, const ClipId& clip, Effect effect, std::size_t index);
 EditResult removeEffect(Timeline& tl, const ClipId& clip, const EffectId& effect);
-/// Moves the effect to position `newIndex` (clamped) in the stack.
+/// Copy placed right after the original; `created` receives the copy's id.
+EditResult duplicateEffect(Timeline& tl, const ClipId& clip, const EffectId& effect, EffectId* created = nullptr);
 EditResult moveEffect(Timeline& tl, const ClipId& clip, const EffectId& effect, std::size_t newIndex);
 EditResult setEffectEnabled(Timeline& tl, const ClipId& clip, const EffectId& effect, bool enabled);
-/// Known effect types only; the value must be finite and within the
-/// parameter's range (booleans: 0 or 1).
+/// Numeric value (Point components: "key.x" / "key.y").
 EditResult setEffectParam(Timeline& tl, const ClipId& clip, const EffectId& effect, const std::string& key,
                           double value);
+EditResult setEffectText(Timeline& tl, const ClipId& clip, const EffectId& effect, const std::string& key,
+                         std::string value);
+/// Every parameter back to its default; keyframes removed.
+EditResult resetEffect(Timeline& tl, const ClipId& clip, const EffectId& effect);
+EditResult renameEffect(Timeline& tl, const ClipId& clip, const EffectId& effect, std::string name);
+EditResult applyEffectPreset(Timeline& tl, const ClipId& clip, const EffectId& effect, const EffectPreset& preset);
+
+// ---- シーンチェンジ (Clip::transitionIn) ----
+/// Sets (or with nullopt removes) the transition into a visual clip. The
+/// effect must be a known Transition-target effect; 1 <= duration <= clip length.
+EditResult setTransition(Timeline& tl, const ClipId& clip, std::optional<Transition> transition);
+EditResult setTransitionDuration(Timeline& tl, const ClipId& clip, std::int64_t frames);
+/// A numeric value of the transition (range-checked like effect parameters).
+EditResult setTransitionParam(Timeline& tl, const ClipId& clip, const std::string& key, double value);
 
 // ---- tracks -----------------------------------------------------------------
 EditResult addTrack(Timeline& tl, TrackKind kind, std::size_t index, std::string name,

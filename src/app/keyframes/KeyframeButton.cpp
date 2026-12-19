@@ -1,6 +1,7 @@
 #include "KeyframeButton.h"
 
 #include "AppSession.h"
+#include "BezierDialog.h"
 #include "media/Paths.h"
 #include "theme/Theme.h"
 #include "timeline/TimelineController.h"
@@ -111,6 +112,8 @@ void KeyframeButton::populateMenu(QMenu& menu)
         {Interpolation::Linear, tr("直線（Linear）")},       {Interpolation::Hold, tr("停止（Hold）")},
         {Interpolation::EaseIn, tr("イーズイン（Ease In）")}, {Interpolation::EaseOut, tr("イーズアウト（Ease Out）")},
         {Interpolation::EaseInOut, tr("イーズインアウト（Ease In Out）")},
+        {Interpolation::Smooth, tr("なめらか（Smooth）")},
+        {Interpolation::Bezier, tr("ベジェ曲線（Bézier）")},
     };
     for (const auto& [interp, name] : names) {
         QAction* act = curves->addAction(name);
@@ -125,6 +128,19 @@ void KeyframeButton::populateMenu(QMenu& menu)
             });
         });
     }
+    QAction* shape = curves->addAction(tr("ベジェ曲線の形…"));
+    shape->setObjectName(QStringLiteral("interp.bezierShape"));
+    shape->setEnabled(here != nullptr);
+    const BezierHandles current = here ? here->bezier : kDefaultBezier;
+    connect(shape, &QAction::triggered, this, [this, id, path, local, current] {
+        BezierDialog dialog(current, window());
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+        const BezierHandles h = dialog.handles();
+        m_session.editTimeline(tr("ベジェ曲線の変更"),
+                               [&](Timeline& tl) { return edit::setKeyframeBezier(tl, id, path, local, h); });
+    });
     menu.addSeparator();
     const std::int64_t clipStart = c->start;
     const auto prev = a ? a->previous(local) : std::nullopt;

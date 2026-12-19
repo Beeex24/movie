@@ -58,13 +58,12 @@ T* child(QWidget& w, const QString& name)
 QAction* addAction(QWidget& panel, const char* prefix, const char* type)
 {
     auto* button = child<QToolButton>(panel, QString::fromLatin1(prefix) + QStringLiteral(".add"));
-    for (QAction* a : button->menu()->actions()) {
-        if (a->objectName() == QString::fromLatin1(prefix) + QStringLiteral(".add.") + QString::fromLatin1(type)) {
-            return a;
-        }
-    }
-    FAIL("no menu entry for " << type);
-    return nullptr;
+    // Effects are in category sub-menus (children of the menu).
+    QAction* a = button->menu()->findChild<QAction*>(QString::fromLatin1(prefix) + QStringLiteral(".add.") +
+                                                     QString::fromLatin1(type));
+    INFO("menu entry for " << type);
+    REQUIRE(a);
+    return a;
 }
 
 const std::vector<model::Effect>& effectsOf(AppSession& s, std::size_t track = 0)
@@ -89,11 +88,7 @@ TEST_CASE("effects panel: add, edit, reorder, disable, remove with undo", "[effe
 
     // The menu offers visual effects only for a text object.
     auto* addButton = child<QToolButton>(panel, QStringLiteral("fx.add"));
-    bool hasVolume = false;
-    for (QAction* a : addButton->menu()->actions()) {
-        hasVolume = hasVolume || a->objectName().endsWith(QStringLiteral("destiny.volume"));
-    }
-    CHECK_FALSE(hasVolume);
+    CHECK_FALSE(addButton->menu()->findChild<QAction*>(QStringLiteral("fx.add.destiny.volume")));
 
     const auto steps = s.history().size();
     addAction(panel, "fx", "destiny.blur")->trigger();

@@ -5,9 +5,11 @@
 #include "destiny/render/FramePlan.h"
 #endif
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -30,6 +32,20 @@ struct LayerBox {
     double width = 0;
     double height = 0;
     double rotation = 0;
+    double anchorX = 0; ///< the object's position (before effect offsets), canvas pixels
+    double anchorY = 0;
+    /// Extended drawing: the picture's corners on screen (top-left,
+    /// top-right, bottom-right, bottom-left) replace the rotated box, and
+    /// depthScale is canvas pixels per object pixel at the object's position.
+    bool projected = false;
+    std::array<double, 8> quad{};
+    double depthScale = 1.0;
+    /// World directions (unit) that move the object right / down on screen
+    /// (the camera's axes; X and Y for the default camera).
+    std::array<double, 3> screenRight{1, 0, 0};
+    std::array<double, 3> screenDown{0, 1, 0};
+    /// Extended drawing: how the object was placed and seen (for the gizmo).
+    std::optional<render::Placement3D> placement{};
 };
 using LayerBoxes = std::vector<LayerBox>;
 
@@ -60,6 +76,16 @@ public:
     /// by file name. The exporter reports these.
     [[nodiscard]] const std::map<std::string, std::string>& mediaErrors() const noexcept { return m_mediaErrors; }
 
+    /// Effect results are kept (least recently used dropped beyond the limit)
+    /// and reused when a layer with the same picture, effects and values is
+    /// drawn again: other objects being edited, the object only moving,
+    /// scrubbing back. A hit skips decoding too. 0 turns the cache off.
+    void setEffectCacheLimit(std::size_t bytes);
+    [[nodiscard]] std::size_t effectCacheBytes() const noexcept { return m_effectBytes; }
+    [[nodiscard]] std::uint64_t effectCacheHits() const noexcept { return m_effectHits; }
+    [[nodiscard]] std::uint64_t effectCacheMisses() const noexcept { return m_effectMisses; }
+    static constexpr std::size_t kDefaultEffectCacheBytes = 256u * 1024u * 1024u;
+
 private:
     struct DecoderEntry;
     media::VideoDecoder* decoderFor(const Uuid& asset, const std::filesystem::path& path);
@@ -73,6 +99,17 @@ private:
     std::uint64_t m_useCounter = 0;
     std::map<std::string, RgbaImage> m_rasterCache; ///< text / placeholders are identical frame after frame
     std::map<std::string, std::string> m_mediaErrors;
+
+    struct EffectEntry;
+    std::vector<std::unique_ptr<EffectEntry>> m_effectCache; ///< small: linear search is fine
+    std::size_t m_effectLimit = kDefaultEffectCacheBytes;
+    std::size_t m_effectBytes = 0;
+    std::uint64_t m_effectHits = 0;
+    std::uint64_t m_effectMisses = 0;
+    std::uint64_t m_effectClock = 0;
+    const render::EffectedImage* findEffected(const render::Layer& layer, const std::filesystem::path& path);
+    void storeEffected(const render::Layer& layer, const std::filesystem::path& path, render::EffectedImage image);
+    void trimEffectCache();
 };
 
 } // namespace destiny::ui

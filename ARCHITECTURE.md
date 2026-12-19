@@ -293,18 +293,24 @@ UIスレッド                                           描画スレッド（Pr
 - **選定理由**：Qt Multimedia は Qt 6.8 で独自の FFmpeg を含み、本体が使う FFmpeg の DLL と名前が衝突する恐れがあるため使わない。
   miniaudio は 1 ファイルのライブラリで、Windows では WASAPI を使う（LICENSES.md 参照）。
 
-## 13. エフェクト（Phase 7 実装済）
+## 13. エフェクト（Phase 7 実装、0.11.0 で共通基盤に再構成）
+
+詳細・エフェクトの追加方法は [docs/EFFECTS.md](docs/EFFECTS.md)。
 
 ```
-model（定義・データ）                         render（処理）
-EffectInfo  type / version / name / params  ←→  VideoEffectFn(EffectedImage&, Effect, EffectContext)
-Clip.effects: Effect[]（順序付き）               applyVideoEffects：有効なものを上から順に
-  id / type / version / enabled / params        audioEffectGain：音量調整の積（AudioPlan が使う）
+model（定義・データ）                                  render（処理）
+EffectInfo（記述子）─ EffectRegistry（登録・検索）  ←→  EffectDefinition = 記述子 + VideoEffectProcessor / AudioGainDefinition
+Clip.effects: Effect[]（順序付きチェーン）                 registerEffect()：両方を登録（effects/*.cpp に 1 エフェクト 1 ファイル）
+  id / type / version / enabled / name / params / text    applyVideoEffects：有効なものを上から順に（プレビュー・書き出し共通）
+chain::（追加・削除・複製・移動・リセット・プリセット適用）  audioEffectGain / AudioPlan：音量系の音声エフェクト
+EffectPreset（JSON ファイル）
 ```
 
-- **定義と処理の分離**：`model::EffectInfo` は名前とパラメータの定義だけを持ち、処理は `render` の関数表（種類ID → 関数）にある。
-  外部プラグインは、この2つを提供する形にする予定（C ABI とバージョン番号は Phase 10 で決める）。
-- **値**：パラメータはすべて `double`（真偽値は 0/1）。Phase 8 でキーフレームを入れるとき、この値を時間で変わる値に置き換える。
+- **定義と処理の分離**：`model::EffectInfo` は名前・説明・分類・パラメータの定義だけを持ち、`model::EffectRegistry` に登録される。
+  処理は `render` の表（種類ID → プロセッサ）にある。両方をまとめた `EffectDefinition` を各エフェクトのファイルが作り、`registerEffect()` で登録する。
+  model は render に依存しない（記述子の検索・編集・保存はエフェクトの処理を知らずにできる）。外部プラグインもこの形で提供する予定。
+- **値**：数値系（数値・整数・真偽・選択・色・座標）は `params`（`double`）、文字は `text`。座標は `key.x` / `key.y` の 2 つの値。
+  数値・整数・座標はキーフレームを持てる（§14）。
 - **処理の場所**：レイヤーの画像（表示サイズに縮小・拡大した後、回転の前）にかける。
   - ピクセル単位の値（ぼかしの範囲、クロップ）は「オブジェクトの拡大率 1 のときの画素」で指定し、`EffectContext.scaleX/Y`（拡大率 × プレビュー倍率）を掛けて使う。
     これにより、プレビュー解像度を変えても、オブジェクトを拡大しても見た目が変わらない。
@@ -324,9 +330,12 @@ Clip.effects: Effect[]（順序付き）               applyVideoEffects：有�
 - **性能**：CPU で処理する。測定（2.1GHz の仮想マシン、1レイヤー）：1/2 プレビューで色調補正 2 ms、ぼかし 12〜14 ms、回転 17 ms。
   フル解像度ではぼかし・シャープ・回転が 70〜90 ms かかるため、重いエフェクトを使う場合はプレビューを 1/2 以下にする。
   GPU 化は Phase 10 で、CPU の結果を基準にしたテストを用意して行う（プレビューと書き出しの一致を保つため）。
-- **UI**（`EffectsPanel` / `EffectStackView`）：選択したクリップのエフェクトをカードで表示する。追加（分類ごとのメニュー）、有効/無効、上へ/下へ、削除、
-  パラメータの数値入力。動画と音声がリンクしている場合は「映像エフェクト」と「音声エフェクト」を両方表示する。
+- **UI**（`EffectsPanel` / `EffectStackView` / `EffectCard` / `ParamEditors` / `EffectBrowser`）：選択したクリップのエフェクトをカードで表示する。
+  追加（分類ごとのサブメニュー、または検索・説明つきの追加画面）、番号、折りたたみ、有効/無効、名前の変更、上へ/下へ・ドラッグ＆ドロップでの並べ替え、
+  複製、削除、初期値に戻す、プリセットの保存・適用・削除。パラメータの編集 UI は記述子から自動生成する（エフェクトごとの UI コードはない）。
+  動画と音声がリンクしている場合は「映像エフェクト」と「音声エフェクト」を両方表示する。
   構造が変わったときだけカードを作り直し、値の変更では作り直さない（入力中の欄がフォーカスを失わないように）。
+  UI は編集を `edit::` 関数として `AppSession::editTimeline` に渡すだけで、エフェクトの処理には触れない。
 
 ## 14. キーフレーム（Phase 8 実装済）
 

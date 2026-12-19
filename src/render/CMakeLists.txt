@@ -3,9 +3,47 @@
 # application's renderer thread through the media module.
 add_library(destiny_render STATIC
     src/AudioPlan.cpp
-    src/Effects.cpp
+    src/EffectEngine.cpp
+    src/EffectKernels.cpp
     src/Parallel.cpp
     src/FramePlan.cpp
+    src/Space3D.cpp
+    # Built-in effects: one file per effect (see effects/BuiltinEffects.h).
+    src/effects/BuiltinEffects.cpp
+    src/effects/BlurKernels.cpp
+    src/effects/ChannelEffects.cpp
+    src/effects/ChannelShift.h
+    src/effects/BlurKernels.h
+    src/effects/ColorCorrection.cpp
+    src/effects/ColorRange.cpp
+    src/effects/ColorShift.cpp
+    src/effects/ColorTone.cpp
+    src/effects/Crop.cpp
+    src/effects/Diffuse.cpp
+    src/effects/ImageLoop.cpp
+    src/effects/Invert.cpp
+    src/effects/LensBlur.cpp
+    src/effects/LightCommon.cpp
+    src/effects/LightCommon.h
+    src/effects/Monochrome.cpp
+    src/effects/Mosaic.cpp
+    src/effects/MotionBlur.cpp
+    src/effects/RadialBlur.cpp
+    src/effects/Raster.cpp
+    src/effects/Edge.cpp
+    src/effects/Fade.cpp
+    src/effects/Flash.cpp
+    src/effects/Glow.cpp
+    src/effects/GaussianBlur.cpp
+    src/effects/GpuPlans.cpp
+    src/effects/GpuPlans.h
+    src/effects/Rotate.cpp
+    src/effects/Scale.cpp
+    src/effects/Sharpen.cpp
+    src/effects/Transitions.cpp
+    src/effects/Vibrate.cpp
+    src/effects/Wipe.cpp
+    src/effects/Volume.cpp
 )
 add_library(Destiny::render ALIAS destiny_render)
 

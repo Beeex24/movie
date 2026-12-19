@@ -11,6 +11,13 @@
 #include "export/ExportDialog.h"
 #include "project/Autosave.h"
 #include "settings/PreferencesDialog.h"
+#include "gpu/GlEffectBackend.h"
+
+#include "destiny/model/Effect.h"
+#include "destiny/render/EffectDefinition.h"
+
+#include <QSet>
+#include <mutex>
 #include "support/Log.h"
 #include "panels/PanelRegistry.h"
 
@@ -85,6 +92,24 @@ MainWindow::MainWindow(const PanelRegistry& panels, QSettings& settings, AppSess
                                     ? qEnvironmentVariable("DESTINY_AUTOSAVE_DIR")
                                     : AutosaveController::defaultFolder();
     m_autosave = new AutosaveController(m_session, autosaveDir, this);
+
+    // Effects that fail (out of memory, GPU trouble) are left out of that
+    // frame; tell the user once per problem and keep it in the log.
+    auto reported = std::make_shared<std::pair<std::mutex, QSet<QString>>>();
+    render::setEffectErrorHandler([this, reported](const std::string& type, const std::string& message) {
+        const QString text = QStringLiteral("%1: %2").arg(QString::fromStdString(type), QString::fromStdString(message));
+        {
+            const std::lock_guard lock(reported->first);
+            if (reported->second.contains(text)) {
+                return;
+            }
+            reported->second.insert(text);
+        }
+        qWarning("effect error: %s", qPrintable(text));
+        QMetaObject::invokeMethod(
+            this, [this, text] { emit m_session.statusMessage(tr("エフェクトの処理に失敗しました（%1）").arg(text), 10000); },
+            Qt::QueuedConnection);
+    });
     applyPreferences(Preferences::load(m_settings));
 }
 
@@ -170,11 +195,16 @@ void MainWindow::applyPreferences(const Preferences& prefs)
     m_actions->applyShortcutOverrides(prefs.shortcuts);
     m_session.setBackupCount(prefs.backupCount);
     m_autosave->setIntervalMinutes(prefs.autosaveMinutes);
+    AppSession::RenderSettings rs;
+    rs.previewQuality = static_cast<AppSession::RenderSettings::Quality>(std::clamp(prefs.previewQuality, 0, 2));
+    rs.effectCacheBytes = static_cast<std::size_t>(std::max(0, prefs.effectCacheMB)) * 1024u * 1024u;
+    m_session.setRenderSettings(rs);
+    applyGpu(prefs.gpuEffects);
 }
 
 void MainWindow::showPreferences()
 {
-    PreferencesDialog dialog(m_prefs, *m_actions, this);
+    PreferencesDialog dialog(m_prefs, *m_actions, this, m_gpuStatus);
     if (dialog.exec() == QDialog::Accepted) {
         const Preferences prefs = dialog.preferences();
         prefs.save(m_settings);
@@ -311,7 +341,46 @@ bool MainWindow::saveProjectAs()
     return true;
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    render::setEffectErrorHandler(nullptr);
+    // The OpenGL thread must stop while the application (display connection) still exists.
+    render::setGpuBackend(nullptr);
+    m_gpu.reset();
+}
+
+void MainWindow::applyGpu(bool enabled)
+{
+    if (!enabled) {
+        render::setGpuBackend(nullptr);
+        m_gpu.reset();
+        m_gpuStatus.clear();
+        return;
+    }
+    if (m_gpu) {
+        return;
+    }
+    QString why;
+    m_gpu = GlEffectBackend::create(&why);
+    if (!m_gpu) {
+        m_gpuStatus = tr("GPU は使えません：%1（CPU で処理します）").arg(why);
+        qWarning("GPU effects off: %s", qPrintable(why));
+        emit m_session.statusMessage(m_gpuStatus, 10000);
+        return;
+    }
+    render::setGpuBackend(m_gpu);
+    QStringList names;
+    for (const auto& type : m_gpu->enabledEffects()) {
+        if (const auto* info = model::findEffectInfo(type)) {
+            names << QString::fromStdString(info->name);
+        }
+    }
+    m_gpuStatus = tr("使用中：%1。GPU で処理するエフェクト：%2").arg(m_gpu->rendererName(), names.join(QStringLiteral("・")));
+    if (!m_gpu->selfTestNotes().isEmpty()) {
+        m_gpuStatus += tr("（CPU のまま：%1）").arg(m_gpu->selfTestNotes().join(QStringLiteral("、")));
+    }
+    qInfo("GPU effects: %s", qPrintable(m_gpuStatus));
+}
 
 QDockWidget* MainWindow::dock(const QString& panelId) const
 {

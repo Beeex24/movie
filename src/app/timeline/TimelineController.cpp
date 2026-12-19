@@ -364,6 +364,28 @@ bool TimelineController::addTextClip(const TrackId& track, std::int64_t frame)
     return r.ok;
 }
 
+bool TimelineController::addCameraClip(const TrackId& track, std::int64_t frame)
+{
+    const auto target = trackForKind(m_session.timeline(), track, TrackKind::Video);
+    if (!target) {
+        return false;
+    }
+    Clip c;
+    c.id = Uuid::generate();
+    c.kind = ClipKind::Camera;
+    c.name = "カメラ制御";
+    c.start = std::max<std::int64_t>(0, frame);
+    c.duration = framesForDuration(*Time::fromSeconds(kStillSeconds), m_session.frameRate());
+    const ClipId id = c.id;
+    const auto ctx = m_session.editContext();
+    const auto r = m_session.editTimeline(tr("カメラ制御の追加"),
+                                          [&](Timeline& tl) { return edit::insertClip(tl, *target, c, ctx); });
+    if (r) {
+        select({id});
+    }
+    return r.ok;
+}
+
 // ---- tracks -----------------------------------------------------------------------------------
 
 bool TimelineController::addTrack(TrackKind kind, std::size_t index)

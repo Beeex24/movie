@@ -72,7 +72,7 @@ TEST_CASE("interpolation curves", "[keyframes]")
     CHECK(ease(Interpolation::EaseOut, 0.5) > 0.5);
     CHECK(near(ease(Interpolation::EaseInOut, 0.5), 0.5));
     CHECK(ease(Interpolation::EaseInOut, 0.25) < 0.25);
-    CHECK_FALSE(interpolationFromString("bezier"));
+    CHECK_FALSE(interpolationFromString("spline"));
 }
 
 TEST_CASE("animation evaluation", "[keyframes]")

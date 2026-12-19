@@ -10,7 +10,11 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QPushButton>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QSpinBox>
+
+#include <algorithm>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -30,7 +34,8 @@ QString keysText(const QList<QKeySequence>& keys)
 
 } // namespace
 
-PreferencesDialog::PreferencesDialog(const Preferences& current, const ActionManager& actions, QWidget* parent)
+PreferencesDialog::PreferencesDialog(const Preferences& current, const ActionManager& actions, QWidget* parent,
+                                     const QString& gpuStatus)
     : QDialog(parent), m_actions(actions), m_prefs(current)
 {
     setWindowTitle(tr("環境設定"));
@@ -42,6 +47,7 @@ PreferencesDialog::PreferencesDialog(const Preferences& current, const ActionMan
     auto* v = new QVBoxLayout(this);
     auto* tabs = new QTabWidget(this);
     tabs->addTab(buildGeneralPage(), tr("全般"));
+    tabs->addTab(buildRenderPage(gpuStatus), tr("表示と処理"));
     tabs->addTab(buildShortcutPage(), tr("ショートカット"));
     v->addWidget(tabs);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -84,6 +90,54 @@ QWidget* PreferencesDialog::buildGeneralPage()
     backupNote->setWordWrap(true);
     backupNote->setProperty("role", QStringLiteral("muted"));
     form->addRow(QString(), backupNote);
+    return page;
+}
+
+QWidget* PreferencesDialog::buildRenderPage(const QString& gpuStatus)
+{
+    auto* page = new QWidget(this);
+    auto* form = new QFormLayout(page);
+    m_quality = new QComboBox(page);
+    m_quality->setObjectName(QStringLiteral("pref.previewQuality"));
+    m_quality->addItems({tr("書き出しと同じ"), tr("再生中だけ軽くする"), tr("常に軽くする")});
+    m_quality->setCurrentIndex(std::clamp(m_prefs.previewQuality, 0, 2));
+    form->addRow(tr("プレビューの品質"), m_quality);
+    auto* qualityNote = new QLabel(
+        tr("軽くすると、放射ブラー・レンズブラー・拡散などの重いエフェクトを少ない計算で表示します。"
+           "書き出しは常に設定どおりの品質です。"),
+        page);
+    qualityNote->setWordWrap(true);
+    qualityNote->setProperty("role", QStringLiteral("muted"));
+    form->addRow(QString(), qualityNote);
+
+    m_cache = new QSpinBox(page);
+    m_cache->setObjectName(QStringLiteral("pref.effectCache"));
+    m_cache->setRange(0, Preferences::kMaxEffectCacheMB);
+    m_cache->setSingleStep(64);
+    m_cache->setSuffix(tr(" MB"));
+    m_cache->setSpecialValueText(tr("使わない"));
+    m_cache->setValue(m_prefs.effectCacheMB);
+    form->addRow(tr("エフェクトのキャッシュ"), m_cache);
+    auto* cacheNote = new QLabel(tr("同じフレームを表示し直すとき（ほかのオブジェクトの編集中など）、"
+                                    "エフェクトの結果を再利用します。"),
+                                 page);
+    cacheNote->setWordWrap(true);
+    cacheNote->setProperty("role", QStringLiteral("muted"));
+    form->addRow(QString(), cacheNote);
+
+    m_gpu = new QCheckBox(tr("GPU（OpenGL）でエフェクトを処理する（実験的）"), page);
+    m_gpu->setObjectName(QStringLiteral("pref.gpu"));
+    m_gpu->setChecked(m_prefs.gpuEffects);
+    form->addRow(tr("GPU"), m_gpu);
+    auto* gpuNote = new QLabel(
+        (gpuStatus.isEmpty() ? QString() : gpuStatus + QStringLiteral("\n")) +
+            tr("色調補正・ぼかし・放射ブラー・シャープ・ラスター・モザイク・色ずれ などが対象です。"
+               "起動時に CPU と同じ結果になるかを確かめ、合わないエフェクトや失敗したときは自動で CPU に戻します。"),
+        page);
+    gpuNote->setObjectName(QStringLiteral("pref.gpuStatus"));
+    gpuNote->setWordWrap(true);
+    gpuNote->setProperty("role", QStringLiteral("muted"));
+    form->addRow(QString(), gpuNote);
     return page;
 }
 
@@ -227,6 +281,9 @@ Preferences PreferencesDialog::preferences() const
     Preferences p = m_prefs;
     p.autosaveMinutes = m_autosave->value();
     p.backupCount = m_backups->value();
+    p.previewQuality = m_quality->currentIndex();
+    p.effectCacheMB = m_cache->value();
+    p.gpuEffects = m_gpu->isChecked();
     p.shortcuts.clear();
     for (auto it = m_effective.cbegin(); it != m_effective.cend(); ++it) {
         if (it.value() != m_actions.defaultShortcuts(it.key())) {

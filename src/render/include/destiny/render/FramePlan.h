@@ -3,6 +3,7 @@
 #include "destiny/core/Image.h"
 #include "destiny/model/Project.h"
 #include "destiny/render/Effects.h"
+#include "destiny/render/Space3D.h"
 
 #include <cstdint>
 #include <optional>
@@ -43,6 +44,11 @@ struct Layer {
     double centerY = 0.0;
     double rotation = 0.0;
     double opacity = 1.0; ///< 0..1, transform opacity x fades
+    /// Extended drawing (拡張描画): the image is drawn as a plane in
+    /// perspective (compositeProjected) instead of rotated in 2D. `rotation`
+    /// is then 0 (the 3D rotation is in the placement) and centerX/Y is the
+    /// object's position as standard drawing would put it at Z = 0.
+    std::optional<Placement3D> space;
     std::string text;     ///< Text layers; file name for placeholders
     model::TextStyle textStyle;
     double textScaleX = 1.0; ///< object scale x canvas scale (text is drawn as vectors at this scale)
@@ -52,6 +58,13 @@ struct Layer {
     /// image (at rect size / rasterized text size) before it is composited.
     std::vector<model::Effect> effects;
     EffectContext effectContext;
+    /// シーンチェンジ into this layer (Clip::transitionIn) while it runs: the
+    /// renderer draws `transitionFrom` (0 or 1 layer: the previous clip of the
+    /// track, continued past its end) and this layer into two pictures and
+    /// mixes them with the transition at `transitionProgress` (0..1).
+    std::optional<model::Effect> transition;
+    std::vector<Layer> transitionFrom;
+    double transitionProgress = 0.0;
 
     friend bool operator==(const Layer&, const Layer&) = default;
 };
@@ -63,12 +76,20 @@ struct FramePlan {
     std::int64_t frame = 0;
     int width = 0;  ///< canvas size in pixels (may be reduced for preview)
     int height = 0;
+    double canvasScale = 1.0; ///< canvas pixels per project pixel
     std::vector<Layer> layers;
+    /// The camera control object filming this frame, if any (its view is in
+    /// the placement of the extended layers below it).
+    std::optional<model::ClipId> camera;
 
     friend bool operator==(const FramePlan&, const FramePlan&) = default;
 };
 
 /// Evaluates the main scene at `frame`.
+///   - camera control objects are not drawn. The camera in charge and the
+///     objects it films follow model::cameraAt / cameraTargetOf (target
+///     layers, exclusion; docs/CAMERA.md). Everything else uses the default
+///     camera
 ///   - video tracks only; hidden tracks and disabled clips are skipped
 ///   - tracks further down the list are drawn on top (AviUtl layer order)
 ///   - source time = clip.sourceIn + (frame - clip.start) frames
@@ -100,6 +121,18 @@ void compositeTransformed(RgbaImage& canvas, const RgbaImage& layer, double cent
 /// rotated by the layer's rotation: draw the result centred at
 /// (centerX + offsetX, centerY + offsetY).
 [[nodiscard]] EffectedImage applyLayerEffects(const Layer& layer, RgbaImage image);
+/// The same with the offset in the image's own (unrotated) axes, which does
+/// not depend on where the object is placed (cacheable; extended layers use
+/// it as is in their plane). rotateOffset turns it into canvas axes.
+[[nodiscard]] EffectedImage applyLayerEffectsUnrotated(const Layer& layer, RgbaImage image);
+void rotateOffset(double rotationDegrees, double* offsetX, double* offsetY);
+
+/// Marks every layer (and transition source) for draft-quality effects
+/// (EffectContext::draft). For the preview only, never for export.
+void setDraft(FramePlan& plan, bool draft);
+
+/// Draws a PREMULTIPLIED picture of the canvas size over the canvas ("over").
+void compositePremultiplied(RgbaImage& canvas, const RgbaImage& picture);
 
 /// Unrotated box of a layer image of the given size centred at (cx, cy).
 [[nodiscard]] Rect centeredRect(double centerX, double centerY, int width, int height);

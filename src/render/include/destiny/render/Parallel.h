@@ -12,7 +12,8 @@ namespace destiny::render {
 /// then identical for any number of threads, so preview and export match on
 /// every machine. Small ranges (< 2 * minChunk) and calls made from inside a
 /// chunk run serially. Safe to call from several threads at once (preview and
-/// export render at the same time).
+/// export render at the same time). An exception thrown by fn (in any
+/// thread) is rethrown here after all chunks have finished.
 void parallelFor(int count, int minChunk, const std::function<void(int begin, int end)>& fn);
 
 /// Upper bound of threads used per call (1 = serial). Default: the number
