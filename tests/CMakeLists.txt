@@ -10,6 +10,10 @@ if(NOT Catch2_FOUND)
     list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 endif()
 include(Catch)
+# List the test cases when ctest runs, not right after linking: on Windows the
+# test programs need the Qt and FFmpeg DLLs on PATH, which the build step does
+# not have (the build would otherwise fail with 0xc0000135, DLL not found).
+set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 
 add_executable(destiny_core_tests
     core/test_muldiv.cpp

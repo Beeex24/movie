@@ -79,7 +79,7 @@ Run cmake @('--build', '--preset', $preset)
 
 if (-not $SkipTests) {
     Step 'テスト'
-    $env:PATH = "$QtRoot\bin;$env:PATH"
+    $env:PATH = "$QtRoot\bin;$FfmpegRoot\bin;$env:PATH"
     Run ctest @('--test-dir', $buildDir, '--output-on-failure')
 }
 

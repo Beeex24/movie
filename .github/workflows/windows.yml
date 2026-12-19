@@ -34,6 +34,9 @@ jobs:
           Rename-Item "third_party/$env:FFMPEG_PKG" ffmpeg
           "FFMPEG_ROOT=$pwd\third_party\ffmpeg" | Out-File -Append $env:GITHUB_ENV
           "QT_ROOT=$env:QT_ROOT_DIR" | Out-File -Append $env:GITHUB_ENV
+          # The test programs load the Qt and FFmpeg DLLs from PATH.
+          "$pwd\third_party\ffmpeg\bin" | Out-File -Append $env:GITHUB_PATH
+          "$env:QT_ROOT_DIR\bin" | Out-File -Append $env:GITHUB_PATH
 
       - uses: ilammy/msvc-dev-cmd@v1
 
