@@ -128,9 +128,12 @@ if(WIN32)
         NO_UNSUPPORTED_PLATFORM_ERROR)
     install(SCRIPT ${_destiny_deploy_script})
     if(FFmpeg_RUNTIME_DIR)
-        install(DIRECTORY "${FFmpeg_RUNTIME_DIR}/" DESTINATION . FILES_MATCHING PATTERN "*.dll")
+        # Forward slashes: a Windows path (from FFMPEG_ROOT) would be read with
+        # "\a" etc. as escapes inside the generated install script.
+        file(TO_CMAKE_PATH "${FFmpeg_RUNTIME_DIR}" _ffmpeg_bin)
+        install(DIRECTORY "${_ffmpeg_bin}/" DESTINATION . FILES_MATCHING PATTERN "*.dll")
         # FFmpeg's own license text from the build package (BtbN: LICENSE.txt next to bin/).
-        get_filename_component(_ffmpeg_root "${FFmpeg_RUNTIME_DIR}" DIRECTORY)
+        get_filename_component(_ffmpeg_root "${_ffmpeg_bin}" DIRECTORY)
         install(FILES "${_ffmpeg_root}/LICENSE.txt" DESTINATION licenses RENAME FFmpeg-LICENSE.txt OPTIONAL)
     endif()
 endif()
