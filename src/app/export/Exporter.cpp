@@ -21,6 +21,7 @@
 #include <objbase.h> // COM: the Media Foundation encoder runs on this thread
 #endif
 
+#include <algorithm>
 #include <filesystem>
 #include <set>
 #include <system_error>

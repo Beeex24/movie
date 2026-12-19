@@ -4,6 +4,7 @@
 
 #include <miniaudio.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>

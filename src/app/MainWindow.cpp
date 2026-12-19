@@ -27,27 +27,28 @@
 #include <QAction>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QDir>
 #include <QDockWidget>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QStandardPaths>
 #include <QLabel>
+#include <QLocale>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QMenu>
-#include <QFile>
-#include <QVBoxLayout>
-#include <QDialogButtonBox>
-#include <QTextBrowser>
-#include <QUrl>
-#include <QDesktopServices>
 #include <QPushButton>
-#include <QLocale>
-#include <QDir>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStatusBar>
+#include <QTextBrowser>
 #include <QTimer>
 #include <QToolBar>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <algorithm>
 
 namespace destiny::ui {
 

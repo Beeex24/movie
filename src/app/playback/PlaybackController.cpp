@@ -8,6 +8,8 @@
 #include "destiny/core/MulDiv.h"
 #include "destiny/render/AudioPlan.h"
 
+#include <algorithm>
+
 namespace destiny::ui {
 
 PlaybackController::PlaybackController(AppSession& session)

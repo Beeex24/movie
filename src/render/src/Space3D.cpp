@@ -495,7 +495,7 @@ void drawPlane(RgbaImage& canvas, const std::vector<const RgbaImage*>& levels, d
     }
     // Premultiplied bilinear sample of level `l` at plane point (a, b) relative
     // to the top-left corner: s[0..2] in 0..255, s[3] in 0..1.
-    auto sample = [&lv](int l, double a, double b, double s[4]) __attribute__((always_inline)) {
+    auto sample = [&lv](int l, double a, double b, double s[4]) {
         const Level& L = lv[static_cast<std::size_t>(l)];
         const double pu = a * L.toX - 0.5;
         const double pv = b * L.toY - 0.5;

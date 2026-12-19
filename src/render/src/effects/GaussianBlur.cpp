@@ -1,6 +1,8 @@
 #include "BuiltinEffects.h"
 #include "GpuPlans.h"
 
+#include <algorithm>
+
 namespace destiny::render::builtin {
 
 namespace {

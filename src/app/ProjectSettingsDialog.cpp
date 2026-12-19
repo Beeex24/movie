@@ -10,6 +10,7 @@
 #include <QMessageBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace destiny::ui {
 

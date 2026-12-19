@@ -5,7 +5,9 @@ extern "C" {
 }
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <string_view>
 
 namespace destiny::media::detail {
 

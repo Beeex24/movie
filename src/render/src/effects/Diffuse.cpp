@@ -1,6 +1,8 @@
 #include "BlurKernels.h"
 #include "BuiltinEffects.h"
 
+#include <algorithm>
+
 namespace destiny::render::builtin {
 
 namespace {

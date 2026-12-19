@@ -10,6 +10,7 @@
 #include <QSurfaceFormat>
 #include <QThread>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <future>
