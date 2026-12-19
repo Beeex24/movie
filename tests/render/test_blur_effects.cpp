@@ -122,7 +122,7 @@ TEST_CASE("blur effects are registered in their category with descriptions", "[e
     CHECK_FALSE(model::findEffectInfo(et::kDirectionalBlur)->param("vector")->previewHandle);
 }
 
-TEST_CASE("ぼかし: X/Y amounts, quality, old projects unchanged", "[effects][blur-effects]")
+TEST_CASE("blur: X/Y amounts, quality, old projects unchanged", "[effects][blur-effects]")
 {
     // A project from 0.12 has only radius and fixedSize: the new values are neutral.
     Effect old = fx(et::kBlur, {{"radius", 12}});
@@ -161,7 +161,7 @@ TEST_CASE("ぼかし: X/Y amounts, quality, old projects unchanged", "[effects][
     CHECK(identity(fx(et::kBlur, {{"radius", 0}, {"fixedSize", 1}})));
 }
 
-TEST_CASE("放射ブラー: blurs along the rays from the centre", "[effects][blur-effects]")
+TEST_CASE("radial blur: blurs along the rays from the centre", "[effects][blur-effects]")
 {
     // Vertical stripes, centre in the middle: along the middle row the rays
     // run across the stripes (blurred); along the middle column they run
@@ -196,7 +196,7 @@ TEST_CASE("放射ブラー: blurs along the rays from the centre", "[effects][bl
     CHECK(std::abs(redAt(halfMix, 70, 40) - (redAt(out, 70, 40) + src.pixel(70, 40)[0]) / 2) <= 1);
 }
 
-TEST_CASE("モーションブラー and 方向ブラー: smear along a direction, growing the image", "[effects][blur-effects]")
+TEST_CASE("motion blur and directional blur: smear along a direction, growing the image", "[effects][blur-effects]")
 {
     const EffectedImage both = run(dot(9, 9), fx(et::kMotionBlur, {{"length", 10}}));
     REQUIRE(both.image.width == 9 + 2 * 5); // half the length on each side
@@ -244,7 +244,7 @@ TEST_CASE("モーションブラー and 方向ブラー: smear along a direction
     CHECK(identity(fx(et::kMotionBlur, {{"mix", 100}})));
 }
 
-TEST_CASE("レンズブラー: round bokeh, highlights, edges", "[effects][blur-effects]")
+TEST_CASE("lens blur: round bokeh, highlights, edges", "[effects][blur-effects]")
 {
     const EffectedImage out = run(dot(21, 21), fx(et::kLensBlur, {{"radius", 6}, {"strength", 0}}));
     REQUIRE(out.image.width == 21 + 2 * 6);
@@ -269,7 +269,7 @@ TEST_CASE("レンズブラー: round bokeh, highlights, edges", "[effects][blur-
     CHECK(identity(fx(et::kLensBlur, {{"radius", 0}, {"fixedSize", 1}})));
 }
 
-TEST_CASE("シャープ: threshold keeps soft areas; old projects unchanged", "[effects][blur-effects]")
+TEST_CASE("sharpen: threshold keeps soft areas; old projects unchanged", "[effects][blur-effects]")
 {
     // Gentle ramp (small differences) + a hard edge.
     RgbaImage img(40, 3);
@@ -295,7 +295,7 @@ TEST_CASE("シャープ: threshold keeps soft areas; old projects unchanged", "[
     CHECK(identity(fx(et::kSharpen, {{"amount", 0}})));
 }
 
-TEST_CASE("凸エッジ: raised edge, outline, emphasis", "[effects][blur-effects]")
+TEST_CASE("emboss: raised edge, outline, emphasis", "[effects][blur-effects]")
 {
     const RgbaImage src = step(40, 9);
     // Outline only: black where flat, a bright line at the step.

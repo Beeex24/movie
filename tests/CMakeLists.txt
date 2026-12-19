@@ -14,6 +14,8 @@ include(Catch)
 # test programs need the Qt and FFmpeg DLLs on PATH, which the build step does
 # not have (the build would otherwise fail with 0xc0000135, DLL not found).
 set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+# Test case names must be ASCII: ctest passes each name to the test program on
+# the command line, and Windows turns other characters into "?" there.
 
 add_executable(destiny_core_tests
     core/test_muldiv.cpp

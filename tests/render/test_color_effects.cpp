@@ -116,7 +116,7 @@ TEST_CASE("colour effects are registered with descriptions and neutral-or-visibl
     CHECK_FALSE(identity(fx(et::kColorRange)));
 }
 
-TEST_CASE("色調補正: RGB channels, temperature, tint; old projects look the same", "[effects][color-effects]")
+TEST_CASE("color correction: RGB channels, temperature, tint; old projects look the same", "[effects][color-effects]")
 {
     // Channel levels: -100 % removes the channel, +100 % doubles it.
     CHECK(at(run(px(200, 200, 200), fx(et::kColor, {{"red", -100}}))).r == 0);
@@ -156,7 +156,7 @@ TEST_CASE("色調補正: RGB channels, temperature, tint; old projects look the 
     CHECK(run(colourful(16, 9), loaded).image.pixels == expected.pixels);
 }
 
-TEST_CASE("色調変更: multiplicative brightness, hue, saturation, white balance", "[effects][color-effects]")
+TEST_CASE("color tone: multiplicative brightness, hue, saturation, white balance", "[effects][color-effects]")
 {
     const Px half = at(run(px(200, 100, 50), fx(et::kColorTone, {{"brightness", 50}})));
     CHECK(half.r == 100);
@@ -172,7 +172,7 @@ TEST_CASE("色調変更: multiplicative brightness, hue, saturation, white balan
     CHECK(warm.r > warm.b);
 }
 
-TEST_CASE("単色化: colour, strength, luminance, mix", "[effects][color-effects]")
+TEST_CASE("monochrome: colour, strength, luminance, mix", "[effects][color-effects]")
 {
     const double sepia = static_cast<double>(0xB08C64FFu);
     // Luminance kept: dark stays dark, bright stays bright, in the chosen hue.
@@ -200,7 +200,7 @@ TEST_CASE("単色化: colour, strength, luminance, mix", "[effects][color-effect
     CHECK(at(run(px(100, 100, 100, 77), fx(et::kMonochrome))).a == 77);
 }
 
-TEST_CASE("色反転: channels, strength, mix", "[effects][color-effects]")
+TEST_CASE("invert: channels, strength, mix", "[effects][color-effects]")
 {
     const Px all = at(run(px(10, 20, 30, 128), fx(et::kInvert)));
     CHECK(all.r == 245);
@@ -223,7 +223,7 @@ TEST_CASE("色反転: channels, strength, mix", "[effects][color-effects]")
     CHECK(twice.image.pixels == src.pixels);
 }
 
-TEST_CASE("色ずれ: per-channel offsets, growth, scale, strength, keyframes", "[effects][color-effects]")
+TEST_CASE("color shift: per-channel offsets, growth, scale, strength, keyframes", "[effects][color-effects]")
 {
     // A white 2x1 object; only red moves 3 px right.
     Effect e = fx(et::kColorShift, {{"offsetR.x", 3}, {"offsetR.y", 0}, {"green", 0}, {"blue", 0}});
@@ -273,7 +273,7 @@ TEST_CASE("色ずれ: per-channel offsets, growth, scale, strength, keyframes", 
     CHECK(run(RgbaImage(2, 1, 255, 255, 255, 255), model::effectAt(anim, 5)).image.width == 2 + 2 * 5);
 }
 
-TEST_CASE("特定色域変換: only the chosen colour range changes", "[effects][color-effects]")
+TEST_CASE("color range conversion: only the chosen colour range changes", "[effects][color-effects]")
 {
     const Effect e = fx(et::kColorRange); // red -> blue, ±25°
     const Px red = at(run(px(200, 30, 30), e));

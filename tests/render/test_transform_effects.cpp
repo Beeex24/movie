@@ -102,7 +102,7 @@ TEST_CASE("transform effects are registered in their category", "[effects][trans
           model::EffectParamInfo::HandleOrigin::ImageCenter);
 }
 
-TEST_CASE("ラスター: waves per row or column, waveforms, speed over time", "[effects][transform-effects]")
+TEST_CASE("raster: waves per row or column, waveforms, speed over time", "[effects][transform-effects]")
 {
     const RgbaImage src = vline(41, 100, 20); // line centre at x = 20.5
     const Effect e = fx(et::kRaster, {{"amplitude", 10}, {"period", 40}, {"speed", 0}});
@@ -156,7 +156,7 @@ TEST_CASE("ラスター: waves per row or column, waveforms, speed over time", "
     CHECK(identity(fx(et::kRaster, {{"deformX", 0}, {"deformY", 0}})));
 }
 
-TEST_CASE("モザイク: cell averages from the centre, size per axis, strength, alpha", "[effects][transform-effects]")
+TEST_CASE("mosaic: cell averages from the centre, size per axis, strength, alpha", "[effects][transform-effects]")
 {
     // A 2 px checker with 4 px cells: every cell averages to mid grey.
     const EffectedImage grey = run(checker(16, 8, 2), fx(et::kMosaic, {{"size", 4}}));
@@ -202,7 +202,7 @@ TEST_CASE("モザイク: cell averages from the centre, size per axis, strength,
     CHECK(identity(fx(et::kMosaic, {{"mix", 100}})));
 }
 
-TEST_CASE("拡大縮小 and 回転: pivot, interpolation; old projects unchanged", "[effects][transform-effects]")
+TEST_CASE("scale and rotate: pivot, interpolation; old projects unchanged", "[effects][transform-effects]")
 {
     const RgbaImage src = checker(8, 6, 2);
     // Old projects (without centre and interpolation) behave as before: pivot at the object's position.
@@ -277,7 +277,7 @@ TEST_CASE("拡大縮小 and 回転: pivot, interpolation; old projects unchanged
     CHECK(identity(fx(et::kRotate, {{"angle", 360}})));
 }
 
-TEST_CASE("振動: reproducible, regular or random, smooth or stepped", "[effects][transform-effects]")
+TEST_CASE("shake: reproducible, regular or random, smooth or stepped", "[effects][transform-effects]")
 {
     const RgbaImage src(4, 4, 255, 255, 255, 255);
     auto offsetAt = [&](const Effect& e, double t, std::uint64_t seed = 42) {

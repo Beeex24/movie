@@ -106,7 +106,7 @@ TEST_CASE("light effects are registered in their categories", "[effects][light-e
     }
 }
 
-TEST_CASE("グロー: bright parts bloom in their colour, dark parts do not", "[effects][light-effects]")
+TEST_CASE("glow: bright parts bloom in their colour, dark parts do not", "[effects][light-effects]")
 {
     const RgbaImage src = brightSquare(60, 60, 10);
     const EffectedImage out = run(src, fx(et::kGlow, {{"radius", 10}}));
@@ -143,7 +143,7 @@ TEST_CASE("グロー: bright parts bloom in their colour, dark parts do not", "[
     CHECK(identity(fx(et::kGlow, {{"strength", 0}})));
 }
 
-TEST_CASE("発光: a halo in the chosen colour around the object", "[effects][light-effects]")
+TEST_CASE("emission: a halo in the chosen colour around the object", "[effects][light-effects]")
 {
     const RgbaImage src = shape(40, 40, 10, 255, 255, 255);
     const EffectedImage out = run(src, fx(et::kEmission, {{"range", 10}, {"color", static_cast<double>(0x00FF00FFu)}}));
@@ -167,7 +167,7 @@ TEST_CASE("発光: a halo in the chosen colour around the object", "[effects][li
     CHECK(identity(fx(et::kEmission, {{"strength", 0}})));
 }
 
-TEST_CASE("拡散: soft light screened over the picture, never darker", "[effects][light-effects]")
+TEST_CASE("diffuse: soft light screened over the picture, never darker", "[effects][light-effects]")
 {
     const RgbaImage src = brightSquare(50, 50, 10);
     const EffectedImage out = run(src, fx(et::kDiffuse, {{"radius", 8}}));
@@ -187,7 +187,7 @@ TEST_CASE("拡散: soft light screened over the picture, never darker", "[effect
     CHECK(identity(fx(et::kDiffuse, {{"strength", 0}})));
 }
 
-TEST_CASE("フラッシュ: hold, fade, start time", "[effects][light-effects]")
+TEST_CASE("flash: hold, fade, start time", "[effects][light-effects]")
 {
     const RgbaImage src(2, 2, 40, 80, 120, 200);
     const Effect e = fx(et::kFlash, {{"hold", 0.2}, {"fade", 0.4}, {"start", 1.0}});
@@ -207,7 +207,7 @@ TEST_CASE("フラッシュ: hold, fade, start time", "[effects][light-effects]")
     CHECK(identity(fx(et::kFlash, {{"strength", 0}})));
 }
 
-TEST_CASE("ワイプ: direction, speed, border, feather, in and out", "[effects][light-effects]")
+TEST_CASE("wipe: direction, speed, border, feather, in and out", "[effects][light-effects]")
 {
     const RgbaImage src(100, 20, 255, 255, 255, 255);
     // Left to right, 1/s, no feather: at 0.5 s the left half is visible.

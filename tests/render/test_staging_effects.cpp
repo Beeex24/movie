@@ -115,7 +115,7 @@ TEST_CASE("staging effects and transitions are registered", "[effects][staging-e
     CHECK_FALSE(model::chain::add(chain, model::ClipKind::Video, fx(et::kTransitionCrossfade), 0));
 }
 
-TEST_CASE("画像ループ: tiles, spacing, scrolling over time, fade", "[effects][staging-effects]")
+TEST_CASE("image loop: tiles, spacing, scrolling over time, fade", "[effects][staging-effects]")
 {
     const RgbaImage src = coords(4, 3);
     const EffectedImage three = run(src, fx(et::kImageLoop));
@@ -147,7 +147,7 @@ TEST_CASE("画像ループ: tiles, spacing, scrolling over time, fade", "[effect
     CHECK(identity(fx(et::kImageLoop, {{"countX", 1}})));
 }
 
-TEST_CASE("RGBずれ: chosen channels move by the offset, pairs in opposite ways", "[effects][staging-effects]")
+TEST_CASE("RGB shift: chosen channels move by the offset, pairs in opposite ways", "[effects][staging-effects]")
 {
     const EffectedImage rb = run(dot(5, 5), fx(et::kRgbShift, {{"offset.x", 2}}));
     REQUIRE(rb.image.width == 5 + 4);
@@ -165,7 +165,7 @@ TEST_CASE("RGBずれ: chosen channels move by the offset, pairs in opposite ways
     CHECK(identity(fx(et::kRgbShift, {{"strength", 0}})));
 }
 
-TEST_CASE("チャンネル分離: three directions, a row, removed channels", "[effects][staging-effects]")
+TEST_CASE("channel split: three directions, a row, removed channels", "[effects][staging-effects]")
 {
     // Radial, red upwards (−90°), 4 px.
     const EffectedImage radial = run(dot(5, 5), fx(et::kChannelSplit, {{"distance", 4}}));
