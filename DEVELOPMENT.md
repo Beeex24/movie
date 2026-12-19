@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.25.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.26.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.25.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.26.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,20 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-19 移動方法（AviUtl の移動モード）と移動経路 完了（0.26.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件（警告=エラーの設定） |
+| テスト | ✅ 289/289 成功、GPU の 2 件は環境なしでスキップ（追加 12 件：移動方法の計算 6、3D の一定速度 1、点から点の開始・軸の連動 1、カメラ・角度 1、保存 1、UI のボタン 1、移動経路 2） |
+| 互換性 | ✅ 形式 11 以前のファイルは変換なしで開ける。既定（キーフレームごとの補間）の値の動きと保存は従来と同じ（既存のキーフレームのテストすべて成功） |
+| AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、移動方法・キーフレーム・カメラの UI テストで検出なし |
+| ThreadSanitizer | ✅ モデル・描画のテストで検出なし。UI テストの警告は従来と同じ Qt 内部（描画スレッドからの受け渡し）の誤検出 |
+| 表示確認 | ✅ 3D の軌道（補間移動・曲線移動）、移動方法のボタン・一覧・設定の画面 |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テスト・パッケージは実行） |
+
+**制限・未実装**：移動経路はオブジェクトの位置だけ（カメラの軌道は描かない）。移動量指定は 1 フレームあたりの量で保存
+
 
 ### 2026-11-24 カメラ制御 Phase 8（最適化と安定化）完了（0.25.0、Windows 実機・実際の GPU での確認を除く）
 | 項目 | 結果 |

@@ -4,6 +4,7 @@
 #include "PropertyWidgets.h"
 
 #include "keyframes/KeyframeButton.h"
+#include "keyframes/MotionButton.h"
 #include "timeline/TimelineController.h"
 
 #include "destiny/model/Animate.h"
@@ -148,6 +149,7 @@ QWidget* CameraProperties::withKey(QWidget* control, const char* path)
     auto* key = new KeyframeButton(m_session, w);
     key->setObjectName(QStringLiteral("key.") + QString::fromLatin1(path));
     l->addWidget(key);
+    l->addWidget(new MotionButton(m_session, key, w));
     m_keys.emplace(path, key);
     return w;
 }

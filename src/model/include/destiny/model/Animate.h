@@ -82,6 +82,11 @@ struct AnimatableInfo {
 [[nodiscard]] double volumeAt(const Clip& clip, double localFrame);
 [[nodiscard]] Effect effectAt(const Effect& effect, double localFrame);
 
+/// The X, Y and Z paths of the position `path` belongs to (object position,
+/// anchor, camera position, camera target), or empty. In Interpolated mode
+/// those of them in that mode move together at constant speed in 3D.
+[[nodiscard]] std::vector<std::string> spatialGroup(std::string_view path);
+
 /// Frames (clip-relative, sorted, unique) that hold a keyframe of any value.
 [[nodiscard]] std::vector<std::int64_t> keyframeFrames(const Clip& clip);
 
@@ -110,6 +115,13 @@ EditResult applyTransformAt(Timeline& tl, const ClipId& clip, std::int64_t local
 /// The same for camera settings (cameraSettingsAt); the values that cannot
 /// be animated are set directly. The result must pass checkCamera.
 EditResult applyCameraAt(Timeline& tl, const ClipId& clip, std::int64_t localFrame, const CameraSettings& camera);
+/// Sets how a value moves through its keyframes (移動方法). A value that
+/// does not move yet gets keyframes at the first and the last frame of the
+/// object holding its current value. For a member
+/// of a position (spatialGroup), the other axes that move get the same
+/// motion, so the position follows one path. A value that starts moving
+/// later takes the motion of the other axes of its position.
+EditResult setMotion(Timeline& tl, const ClipId& clip, const std::string& path, const Motion& motion);
 /// Sets the curve of a keyframe to Bezier with the given control points.
 EditResult setKeyframeBezier(Timeline& tl, const ClipId& clip, const std::string& path, std::int64_t frame,
                              const BezierHandles& handles);

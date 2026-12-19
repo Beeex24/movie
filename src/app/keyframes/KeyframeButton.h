@@ -37,11 +37,16 @@ public:
     void setTarget(std::optional<model::ClipId> clip, std::string path);
     [[nodiscard]] State state() const noexcept { return m_state; }
     [[nodiscard]] const std::string& path() const noexcept { return m_path; }
+    [[nodiscard]] const std::optional<model::ClipId>& clipId() const noexcept { return m_clip; }
 
     /// Performs the click action (also used by tests).
     void toggle();
     /// Builds the right-click menu (also used by tests).
     void populateMenu(class QMenu& menu);
+
+signals:
+    /// setTarget changed the clip or the value.
+    void targetChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;

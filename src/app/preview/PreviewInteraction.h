@@ -4,6 +4,7 @@
 #include "destiny/model/Project.h"
 #endif
 
+#include "MotionPath.h"
 #include "Preview3DTools.h"
 
 #include <QObject>
@@ -45,7 +46,7 @@ class PreviewInteraction final : public QObject {
 public:
     PreviewInteraction(AppSession& session, PreviewPresenter& presenter, PreviewView& view);
 
-    enum class Hit { None, Body, Corner, Rotate, EffectPoint, Gizmo, Camera };
+    enum class Hit { None, Body, Corner, Rotate, EffectPoint, Gizmo, Camera, PathKey };
 
     // 3D tools (the preview panel's buttons).
     void setCameraMode(bool on);
@@ -59,6 +60,8 @@ public:
     bool wheel(double steps, Qt::KeyboardModifiers mods);
     /// The gizmo shown for the selected object (canvas pixels).
     [[nodiscard]] std::optional<GizmoGeometry> currentGizmo() const;
+    /// The motion path (移動経路) of the selected object, when it moves.
+    [[nodiscard]] std::optional<MotionPath> currentMotionPath() const;
 
     /// A point parameter of an effect of the selected object, shown on the preview.
     struct EffectPoint {
@@ -106,6 +109,9 @@ private:
     PreviewView& m_view;
     Preview3DTools m_tools;
     std::optional<GizmoAxis> m_gizmoHover;
+    int m_pathHover = -1; ///< motion path keyframe under the mouse
+    std::optional<LayerBox> m_pathBox; ///< the object as drawn when a path point was grabbed
+    model::Transform m_pathNow;         ///< its placement at the playhead then
 
     Hit m_gesture = Hit::None;
     std::optional<Uuid> m_clip;

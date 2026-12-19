@@ -353,7 +353,20 @@ json animationsToJson(const std::map<std::string, Animation>& animations)
             }
             keys.push_back(std::move(kj));
         }
-        out[path] = keys;
+        if (anim.motion == Motion{}) {
+            out[path] = keys; // the plain form of format 11 and older
+            continue;
+        }
+        const Motion& m = anim.motion;
+        out[path] = {{"keys", keys},
+                     {"motion",
+                      {{"mode", toString(m.mode)},
+                       {"accelerate", m.accelerate},
+                       {"decelerate", m.decelerate},
+                       {"amount", m.amount},
+                       {"interval", m.interval},
+                       {"seed", m.seed},
+                       {"smooth", m.smooth}}}};
     }
     return out;
 }
@@ -361,8 +374,30 @@ json animationsToJson(const std::map<std::string, Animation>& animations)
 std::map<std::string, Animation> animationsFromJson(const json& j)
 {
     std::map<std::string, Animation> out;
-    for (const auto& [path, keys] : j.items()) {
+    for (const auto& [path, value] : j.items()) {
         Animation a;
+        // Format 12: {"keys": [...], "motion": {...}}; older: the keys alone.
+        const json& keys = value.is_object() ? value.at("keys") : value;
+        if (!keys.is_array()) {
+            fail("キーフレームの形式が不正です");
+        }
+        if (value.is_object() && value.contains("motion")) {
+            const json& mj = value.at("motion");
+            const auto mode = motionModeFromString(mj.value("mode", "perKey"));
+            if (!mode) {
+                fail("不明な移動方法です");
+            }
+            a.motion.mode = *mode;
+            a.motion.accelerate = mj.value("accelerate", false);
+            a.motion.decelerate = mj.value("decelerate", false);
+            a.motion.amount = mj.value("amount", 1.0);
+            a.motion.interval = mj.value("interval", std::int64_t{10});
+            a.motion.seed = mj.value("seed", std::uint32_t{0});
+            a.motion.smooth = mj.value("smooth", false);
+            if (!validMotion(a.motion)) {
+                fail("移動方法の設定が範囲外です");
+            }
+        }
         for (const auto& kj : keys) {
             Keyframe k;
             k.frame = kj.at("frame").get<std::int64_t>();
@@ -663,6 +698,10 @@ void migrate_9_to_10(json& /*doc*/) {}
 /// ("camera.x" ...), keyframes gained the curves "smooth" and "bezier"
 /// (with "bezier": [x1, y1, x2, y2]). Nothing to convert.
 void migrate_10_to_11(json& /*doc*/) {}
+/// v11 -> v12 (移動方法): an animation may be {"keys": [...], "motion": {...}}
+/// instead of the keys alone. Nothing to convert; older versions would
+/// ignore the motion.
+void migrate_11_to_12(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -681,6 +720,7 @@ void migrate(json& doc)
         case 8: migrate_8_to_9(doc); break;
         case 9: migrate_9_to_10(doc); break;
         case 10: migrate_10_to_11(doc); break;
+        case 11: migrate_11_to_12(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

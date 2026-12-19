@@ -91,6 +91,7 @@ add_executable(destiny_model_tests
     model/test_camera_object.cpp
     model/test_camera_targets.cpp
     model/test_camera_animation.cpp
+    model/test_motion.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_model_tests PRIVATE Destiny::model Destiny::render Catch2::Catch2WithMain)
@@ -114,6 +115,7 @@ add_executable(destiny_ui_tests
     app/test_keyframes_ui.cpp
     app/test_extended_ui.cpp
     app/test_camera_ui.cpp
+    app/test_motion_path_ui.cpp
     app/test_gizmo.cpp
     app/test_camera_export.cpp
     app/test_export.cpp

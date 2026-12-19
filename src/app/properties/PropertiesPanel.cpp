@@ -5,6 +5,7 @@
 #include "AppSession.h"
 #include "PropertyWidgets.h"
 #include "keyframes/KeyframeButton.h"
+#include "keyframes/MotionButton.h"
 #include "media/Paths.h"
 #include "panels/EmptyState.h"
 #include "timeline/TimelineController.h"
@@ -204,6 +205,7 @@ QWidget* PropertiesPanel::withKey(QWidget* control, KeyframeButton* key)
     l->setSpacing(4);
     l->addWidget(control, 1);
     l->addWidget(key);
+    l->addWidget(new MotionButton(m_session, key, w));
     return w;
 }
 

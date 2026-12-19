@@ -35,6 +35,11 @@ struct PreviewOverlay {
     bool handles = false;            ///< draw scale/rotate handles on outlines[0]
     QPointF rotateHandle;            ///< canvas position of the rotate handle
     std::vector<QPointF> points;     ///< effect points that can be dragged (e.g. a blur centre)
+    /// Path of the selected object's position (移動経路), canvas pixels.
+    std::vector<QPolygonF> motionLines;
+    std::vector<QPointF> motionDots; ///< one per frame
+    std::vector<QPointF> motionKeys; ///< keyframes (can be dragged)
+    int motionKeyHighlighted = -1;   ///< index in motionKeys under the mouse / dragged
 };
 
 /// Geometry shared by painting and interaction: where the canvas is drawn

@@ -1,6 +1,7 @@
 #include "ParamEditors.h"
 
 #include "keyframes/KeyframeButton.h"
+#include "keyframes/MotionButton.h"
 #include "media/Paths.h"
 #include "properties/PropertyWidgets.h"
 
@@ -99,6 +100,9 @@ public:
             m_keyButton->setTarget(clip, param::effect(effect, numericKey));
             m_keyButton->setEnabled(editable);
             layout->addWidget(m_keyButton);
+            auto* motion = new MotionButton(session, m_keyButton, parent);
+            motion->setEnabled(editable);
+            layout->addWidget(motion);
         }
     }
 

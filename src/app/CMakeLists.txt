@@ -68,9 +68,11 @@ add_library(destiny_ui STATIC
     properties/PropertyWidgets.cpp properties/PropertyWidgets.h
     keyframes/BezierDialog.cpp keyframes/BezierDialog.h
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
+    keyframes/MotionButton.cpp keyframes/MotionButton.h
     preview/PreviewPresenter.cpp preview/PreviewPresenter.h
     preview/PreviewRenderer.cpp preview/PreviewRenderer.h
     preview/PreviewView.cpp   preview/PreviewView.h
+    preview/MotionPath.cpp preview/MotionPath.h
     timeline/TimelineCanvas.cpp timeline/TimelineCanvas.h
     timeline/TimelineController.cpp timeline/TimelineController.h
     timeline/TimelineGeometry.cpp timeline/TimelineGeometry.h

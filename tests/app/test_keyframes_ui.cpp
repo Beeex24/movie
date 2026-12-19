@@ -1,6 +1,7 @@
 #include "AppSession.h"
 #include "effects/EffectsPanel.h"
 #include "keyframes/KeyframeButton.h"
+#include "keyframes/MotionButton.h"
 #include "preview/PreviewPresenter.h"
 #include "properties/PropertiesPanel.h"
 #include "timeline/TimelineController.h"
@@ -12,6 +13,7 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QMenu>
+#include <QSpinBox>
 #include <QToolButton>
 
 #include <catch2/catch_test_macros.hpp>
@@ -169,4 +171,99 @@ TEST_CASE("effects panel: effect parameters get keyframes", "[keyframes-ui]")
     tc.setPlayhead(10);
     CHECK(child<QDoubleSpinBox>(panel, QStringLiteral("fx.0.radius"))->value() == 30.0);
     CHECK(keyframeFrames(firstClip(s)) == std::vector<std::int64_t>{0, 20});
+}
+
+TEST_CASE("properties panel: motion button (移動方法)", "[keyframes-ui][motion]")
+{
+    AppSession s;
+    PropertiesPanel panel(s);
+    panel.resize(420, 1000);
+    panel.show();
+    auto& tc = s.timelineController();
+    REQUIRE(tc.addTextClip(s.timeline().tracks[0].id, 10));
+    const ClipId id = firstClip(s).id;
+    const std::int64_t duration = firstClip(s).duration;
+
+    auto* xMotion = child<MotionButton>(panel, QStringLiteral("key.transform.x.motion"));
+    auto* yKey = child<KeyframeButton>(panel, QStringLiteral("key.transform.y"));
+    auto xKey = [](PropertiesPanel& p) { return p.findChild<KeyframeButton*>(QStringLiteral("key.transform.x")); };
+    CHECK(xMotion->text() == QStringLiteral("移動無し"));
+    auto pick = [&](const char* name) {
+        QMenu menu;
+        xMotion->populateMenu(menu);
+        const auto actions = menu.findChildren<QAction*>(QString::fromLatin1(name));
+        REQUIRE(actions.size() == 1);
+        REQUIRE(actions.front()->isEnabled());
+        actions.front()->trigger();
+    };
+    {
+        QMenu menu;
+        xMotion->populateMenu(menu);
+        // AviUtl's list, in its order.
+        QStringList names;
+        for (QAction* a : menu.actions()) {
+            if (!a->isSeparator()) {
+                names << a->text();
+            }
+        }
+        CHECK(names.mid(0, 11) == QStringList{QStringLiteral("移動無し"), QStringLiteral("直線移動"),
+                                              QStringLiteral("加減速移動"), QStringLiteral("曲線移動"),
+                                              QStringLiteral("瞬間移動"), QStringLiteral("中間点無視"),
+                                              QStringLiteral("移動量指定"), QStringLiteral("ランダム移動"),
+                                              QStringLiteral("反復移動"), QStringLiteral("補間移動"),
+                                              QStringLiteral("回転")});
+        CHECK_FALSE(menu.findChild<QAction*>(QStringLiteral("motion.rotate"))->isEnabled()); // X is no angle
+        CHECK_FALSE(menu.findChild<QAction*>(QStringLiteral("motion.accelerate"))->isEnabled());
+    }
+    // Choosing 直線移動 starts a point-to-point move over the whole object.
+    pick("motion.linear");
+    const Animation* a = animationOf(firstClip(s), param::kX);
+    REQUIRE(a);
+    CHECK(a->motion.mode == MotionMode::Linear);
+    CHECK(a->keys.size() == 2);
+    CHECK(a->keys.back().frame == duration - 1);
+    QApplication::processEvents();
+    CHECK(xMotion->text() == QStringLiteral("直線"));
+    pick("motion.decelerate");
+    CHECK(animationOf(firstClip(s), param::kX)->motion.decelerate);
+    CHECK(xMotion->text() == QStringLiteral("直線-"));
+    // Single keyframe curves are off while a mode applies.
+    {
+        tc.setPlayhead(10);
+        QMenu menu;
+        xKey(panel)->populateMenu(menu);
+        const QMenu* curves = menu.actions().front()->menu();
+        REQUIRE(curves);
+        CHECK_FALSE(curves->isEnabled());
+        CHECK(curves->title().contains(QStringLiteral("キーフレームごと")));
+    }
+    s.undo();
+    CHECK_FALSE(animationOf(firstClip(s), param::kX)->motion.decelerate);
+
+    // Y joins X's motion when it starts moving; 補間移動 on X switches both.
+    tc.setPlayhead(10);
+    yKey->toggle();
+    CHECK(animationOf(firstClip(s), param::kY)->motion.mode == MotionMode::Linear);
+    pick("motion.interpolated");
+    CHECK(animationOf(firstClip(s), param::kY)->motion.mode == MotionMode::Interpolated);
+
+    // Settings: 反復移動 enables 設定….
+    pick("motion.repeat");
+    {
+        QMenu menu;
+        xMotion->populateMenu(menu);
+        CHECK(menu.findChild<QAction*>(QStringLiteral("motion.settings"))->isEnabled());
+    }
+    Motion m = animationOf(firstClip(s), param::kX)->motion;
+    MotionDialog dialog(m, 30.0);
+    CHECK(dialog.findChild<QSpinBox*>(QStringLiteral("motion.interval")));
+    m.interval = 7;
+    xMotion->apply(m);
+    CHECK(animationOf(firstClip(s), param::kX)->motion.interval == 7);
+
+    // 移動無し: fixed at the value shown.
+    pick("motion.none");
+    CHECK_FALSE(animationOf(firstClip(s), param::kX));
+    CHECK(xMotion->text() == QStringLiteral("移動無し"));
+    (void)id;
 }

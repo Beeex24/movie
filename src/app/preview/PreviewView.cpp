@@ -48,12 +48,38 @@ void paintPreview(QPainter& p, const QSize& area, const QImage& image, const QSi
         p.setPen(QColor(235, 235, 235));
         p.drawText(box, Qt::AlignCenter, text);
     }
-    if (overlay.outlines.empty() && overlay.lines.empty()) {
+    if (overlay.outlines.empty() && overlay.lines.empty() && overlay.motionLines.empty()) {
         return;
     }
     const QTransform map = canvasToWidget(area, source);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setClipRect(target.adjusted(-12, -40, 12, 12));
+    // Motion path: under everything else; dots per frame show the speed,
+    // diamonds are the keyframes (drag them to move the point).
+    const QColor pathColor(0xF2, 0xC1, 0x4E);
+    for (const QPolygonF& line : overlay.motionLines) {
+        const QPolygonF w = map.map(line);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(0, 0, 0, 140), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(w);
+        p.setPen(QPen(pathColor, 1.5, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(w);
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(pathColor);
+    for (const QPointF& dot : overlay.motionDots) {
+        p.drawEllipse(map.map(dot), 1.6, 1.6);
+    }
+    for (std::size_t i = 0; i < overlay.motionKeys.size(); ++i) {
+        const QPointF w = map.map(overlay.motionKeys[i]);
+        const bool hot = static_cast<int>(i) == overlay.motionKeyHighlighted;
+        const double r = hot ? 7.5 : 6.0;
+        QPolygonF diamond;
+        diamond << w + QPointF(0, -r) << w + QPointF(r, 0) << w + QPointF(0, r) << w + QPointF(-r, 0);
+        p.setPen(QPen(QColor(0, 0, 0, 170), 1.5));
+        p.setBrush(hot ? pathColor.lighter(130) : pathColor);
+        p.drawPolygon(diamond);
+    }
     // 3D gizmo: under the outlines, each line with a dark edge.
     for (const auto& line : overlay.lines) {
         const QPolygonF w = map.map(line.points);

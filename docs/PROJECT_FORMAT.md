@@ -1,12 +1,12 @@
 # プロジェクトファイル形式（.destiny）
 
-UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 11**。
+UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 12**。
 
 ## 全体
 ```json
 {
   "format": "destiny-project",
-  "formatVersion": 11,
+  "formatVersion": 12,
   "settings": { "width": 1920, "height": 1080, "frameRate": { "num": 30000, "den": 1001 }, "sampleRate": 48000 },
   "assets": [ ... ],
   "scenes": [ ... ]
@@ -65,7 +65,7 @@ UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バー�
   色は `"#RRGGBBAA"`、座標は `"<key>.x"` と `"<key>.y"` の 2 つの数値、文字は文字列。
   - 知らない `type` のエフェクトは、内容を変えずに読み込み・保存する（描画では飛ばす）。
   - 知っている種類のパラメータが欠けていれば既定値を入れ、範囲外なら範囲内に収める。ID の重複、クリップに合わない種類（映像クリップに音声用など）は読み込みを拒否する。
-- `animations`（キーフレーム）：補間は `linear` / `hold` / `easeIn` / `easeOut` / `easeInOut` / `smooth` / `bezier`（`bezier` のときは制御点 `"bezier": [x1, y1, x2, y2]`、x は 0〜1、y は −2〜3）。
+- `animations`（キーフレーム）：移動方法（`motion`、v12）は docs/MOTION.md。補間は `linear` / `hold` / `easeIn` / `easeOut` / `easeInOut` / `smooth` / `bezier`（`bezier` のときは制御点 `"bezier": [x1, y1, x2, y2]`、x は 0〜1、y は −2〜3）。
   カメラ制御のクリップでは `camera.x` / `y` / `z` / `rotationX` / `rotationY` / `rotationZ` / `zoom` / `focalLength` / `targetX` / `targetY` / `targetZ`。
   キーはクリップの値のパス（`transform.x` / `y` / `scaleX` / `scaleY` / `rotation` / `opacity`、`volume`）、
   エフェクトの中ではパラメータ名。値は `frame`（クリップの先頭からのフレーム数、負や長さ以上も可）・`value`・`interp`
@@ -107,6 +107,7 @@ UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バー�
 | 5 | 0.8.0 | クリップとエフェクトに `animations`（キーフレーム）を追加。4→5 の変換では空（＝変更なし） |
 | 6 | 0.11.0 | エフェクトに `name`、パラメータに色（`"#RRGGBBAA"`）・文字（文字列）・座標（`key.x` / `key.y`）を追加。5→6 の変換は不要（v5 の内容はそのまま v6 として正しい）。古いアプリが文字のパラメータを読めずに拒否するのを避けるため版を上げた |
 | 7 | 0.16.0 | クリップに `transitionIn`（シーンチェンジ）を追加。6→7 の変換は不要（ない＝シーンチェンジなし） |
+| 12 | 0.26.0 | 値ごとの移動方法：`animations` の値が `{"keys": [...], "motion": {"mode", "accelerate", "decelerate", "amount", "interval", "seed", "smooth"}}` にもなる（既定の移動方法なら従来の配列）。11→12 の変換は不要（docs/MOTION.md） |
 | 11 | 0.23.0 | カメラの値のキーフレーム（`camera.x` など）、補間 `"smooth"` と `"bezier"`（キーフレームに `"bezier": [x1, y1, x2, y2]`）。10→11 の変換は不要 |
 | 10 | 0.21.0 | クリップに `cameraExcluded` を追加し、カメラの `targetLayers` が撮る範囲を決めるようになった。9→10 の変換は不要 |
 | 9 | 0.20.0 | クリップの種類 `"camera"`（カメラ制御）と `camera` を追加。8→9 の変換は不要 |

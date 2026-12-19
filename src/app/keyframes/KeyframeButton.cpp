@@ -39,6 +39,7 @@ void KeyframeButton::setTarget(std::optional<ClipId> clip, std::string path)
     m_clip = clip;
     m_path = std::move(path);
     refresh();
+    emit targetChanged();
 }
 
 const Clip* KeyframeButton::clip() const
@@ -105,8 +106,12 @@ void KeyframeButton::populateMenu(QMenu& menu)
     const Animation* a = animationOf(*c, path);
     const Keyframe* here = a ? a->find(local) : nullptr;
 
-    QMenu* curves = menu.addMenu(tr("補間（次のキーフレームまで）"));
-    curves->setEnabled(here != nullptr);
+    // The curves of single keyframes count only while the value moves
+    // "per keyframe" (移動方法); other modes shape all segments alike.
+    const bool perKey = !a || a->motion.mode == MotionMode::PerKey;
+    QMenu* curves = menu.addMenu(perKey ? tr("補間（次のキーフレームまで）")
+                                        : tr("補間（移動方法が「キーフレームごと」の時に有効）"));
+    curves->setEnabled(here != nullptr && perKey);
     auto* group = new QActionGroup(curves);
     const std::pair<Interpolation, QString> names[] = {
         {Interpolation::Linear, tr("直線（Linear）")},       {Interpolation::Hold, tr("停止（Hold）")},

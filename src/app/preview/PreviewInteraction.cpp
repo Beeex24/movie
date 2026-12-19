@@ -142,6 +142,21 @@ std::optional<GizmoGeometry> PreviewInteraction::currentGizmo() const
     return m_tools.gizmoFor(selectedBox(), kGizmoSize / widgetPixelsPerCanvasPixel());
 }
 
+std::optional<MotionPath> PreviewInteraction::currentMotionPath() const
+{
+    if (m_tools.cameraMode()) {
+        return std::nullopt;
+    }
+    const LayerBox* box = selectedBox();
+    const model::Clip* clip = box ? m_session.timeline().findClip(box->clip) : nullptr;
+    if (!clip) {
+        return std::nullopt;
+    }
+    const std::int64_t local = std::clamp<std::int64_t>(m_session.timelineController().playhead() - clip->start, 0,
+                                                        std::max<std::int64_t>(0, clip->duration - 1));
+    return buildMotionPath(*clip, *box, static_cast<double>(local), m_presenter.canvasScale());
+}
+
 void PreviewInteraction::setCameraMode(bool on)
 {
     if (on == m_tools.cameraMode()) {
@@ -193,6 +208,14 @@ void PreviewInteraction::updateOverlay()
     if (m_tools.cameraMode()) {
         overlay.info = m_tools.cameraInfo();
     }
+    if (const auto path = currentMotionPath()) {
+        overlay.motionLines = path->lines;
+        overlay.motionDots = path->dots;
+        for (const MotionPathKey& k : path->keys) {
+            overlay.motionKeys.push_back(k.canvas);
+        }
+        overlay.motionKeyHighlighted = m_pathHover < static_cast<int>(path->keys.size()) ? m_pathHover : -1;
+    }
     if (const auto g = currentGizmo()) {
         for (const GizmoHandle& h : g->handles) {
             PreviewOverlay::Line line;
@@ -232,6 +255,22 @@ PreviewInteraction::Hit PreviewInteraction::hitTest(const QPointF& widgetPos, st
     const double tol = kHandleRadius / widgetPixelsPerCanvasPixel();
     if (m_tools.cameraMode()) {
         return Hit::Camera; // camera operation takes every press
+    }
+    // Keyframes of the motion path: small points on top of everything,
+    // except one where the object is now (that is grabbed as the object).
+    if (const auto path = currentMotionPath()) {
+        const LayerBox* b = selectedBox();
+        const QPointF objectAt(b->anchorX, b->anchorY);
+        const auto g = currentGizmo();
+        for (const MotionPathKey& k : path->keys) {
+            const bool atObject = length(k.canvas - (g ? g->origin : objectAt)) <= tol;
+            if (!atObject && length(p - k.canvas) <= tol) {
+                if (clip) {
+                    *clip = selectedBox()->clip;
+                }
+                return Hit::PathKey;
+            }
+        }
     }
     // The 3D gizmo sits on top of everything.
     if (const auto g = currentGizmo(); g && hitGizmo(*g, p, tol)) {
@@ -358,6 +397,32 @@ bool PreviewInteraction::press(const QPointF& widgetPos, Qt::KeyboardModifiers m
     m_depthScale = box->projected ? std::max(1e-6, box->depthScale) : 1.0;
     m_screenRight = box->projected ? box->screenRight : std::array<double, 3>{1, 0, 0};
     m_screenDown = box->projected ? box->screenDown : std::array<double, 3>{0, 1, 0};
+    m_pathBox.reset();
+    if (hit == Hit::PathKey) {
+        // Grabbed a keyframe of the path: the gesture edits that frame.
+        const auto path = currentMotionPath();
+        const MotionPathKey* best = nullptr;
+        if (path) {
+            for (const MotionPathKey& k : path->keys) {
+                if (!best || length(m_pressCanvas - k.canvas) < length(m_pressCanvas - best->canvas)) {
+                    best = &k;
+                }
+            }
+        }
+        if (!best) {
+            m_gesture = Hit::None;
+            return true;
+        }
+        m_pathNow = m_start; // the placement at the playhead, as the path was drawn
+        m_pathBox = *box;
+        m_localFrame = best->frame;
+        m_start = model::transformAt(grabbed, static_cast<double>(best->frame));
+        const auto keyed = keyedPosition(grabbed, best->frame);
+        m_start.x = keyed[0];
+        m_start.y = keyed[1];
+        m_start.z = keyed[2];
+        m_pathHover = static_cast<int>(best - path->keys.data());
+    }
     m_changed = false;
     ++m_gestureSerial;
     return true;
@@ -381,6 +446,45 @@ void PreviewInteraction::move(const QPointF& widgetPos, Qt::KeyboardModifiers mo
     const QPointF p = toCanvas(widgetPos);
     if (m_gesture == Hit::EffectPoint) {
         moveEffectPoint(p);
+        return;
+    }
+    if (m_gesture == Hit::PathKey) {
+        const model::Clip* c = m_session.timeline().findClip(*m_clip);
+        if (!c || !m_pathBox) {
+            return;
+        }
+        QPointF d = p - m_pressCanvas;
+        if (mods.testFlag(Qt::ShiftModifier)) {
+            (std::abs(d.x()) >= std::abs(d.y()) ? d.ry() : d.rx()) = 0;
+        }
+        const auto t = dragMotionPathKey(*c, *m_pathBox, m_pathNow, m_start, d, m_presenter.canvasScale());
+        if (t && (*t != m_start || m_changed)) {
+            // Only the moving axes change, at that keyframe's frame.
+            const Uuid id = *m_clip;
+            const std::int64_t frame = m_localFrame;
+            const model::Transform start = m_start;
+            const auto r = m_session.editTimeline(
+                tr("移動経路の点の移動"),
+                [&](model::Timeline& tl) {
+                    const std::pair<const char*, double> axes[] = {
+                        {model::param::kX, t->x}, {model::param::kY, t->y}, {model::param::kZ, t->z}};
+                    const double from[] = {start.x, start.y, start.z};
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        const model::Clip* cur = tl.findClip(id);
+                        const model::Animation* a = cur ? model::animationOf(*cur, axes[i].first) : nullptr;
+                        // Moved axes; and back to the start for keyed ones (dragging back).
+                        if (a && (std::abs(axes[i].second - from[i]) > 1e-12 || a->find(frame))) {
+                            if (auto e = model::edit::setValueAt(tl, id, axes[i].first, frame, axes[i].second); !e) {
+                                return e;
+                            }
+                        }
+                    }
+                    return model::EditResult::success();
+                },
+                "preview-gesture:" + std::to_string(m_gestureSerial));
+            m_changed = m_changed || r.ok;
+        }
+        updateOverlay();
         return;
     }
     // Extended objects further away move more per screen pixel.
@@ -441,7 +545,8 @@ void PreviewInteraction::move(const QPointF& widgetPos, Qt::KeyboardModifiers mo
     case Hit::None:
     case Hit::EffectPoint:
     case Hit::Gizmo:
-    case Hit::Camera: break;
+    case Hit::Camera:
+    case Hit::PathKey: break;
     }
     if (t != m_start || m_changed) {
         apply(t);
@@ -496,6 +601,7 @@ void PreviewInteraction::release()
     m_gesture = Hit::None;
     m_clip.reset();
     m_point.reset();
+    m_pathBox.reset();
 }
 
 void PreviewInteraction::updateCursor(const QPointF& widgetPos)
@@ -510,8 +616,18 @@ void PreviewInteraction::updateCursor(const QPointF& widgetPos)
     if (const auto g = currentGizmo()) {
         hover = hitGizmo(*g, toCanvas(widgetPos), kHandleRadius / widgetPixelsPerCanvasPixel());
     }
-    if (hover != m_gizmoHover) {
+    int pathHover = -1;
+    if (const auto path = currentMotionPath()) {
+        const QPointF at = toCanvas(widgetPos);
+        for (std::size_t i = 0; i < path->keys.size(); ++i) {
+            if (length(at - path->keys[i].canvas) <= kHandleRadius / widgetPixelsPerCanvasPixel()) {
+                pathHover = static_cast<int>(i);
+            }
+        }
+    }
+    if (hover != m_gizmoHover || pathHover != m_pathHover) {
         m_gizmoHover = hover;
+        m_pathHover = pathHover;
         updateOverlay();
     }
     switch (hitTest(widgetPos)) {
@@ -521,6 +637,7 @@ void PreviewInteraction::updateCursor(const QPointF& widgetPos)
     case Hit::Body: w->setCursor(Qt::SizeAllCursor); break;
     case Hit::Gizmo: w->setCursor(Qt::PointingHandCursor); break;
     case Hit::Camera: w->setCursor(Qt::OpenHandCursor); break;
+    case Hit::PathKey: w->setCursor(Qt::PointingHandCursor); break;
     case Hit::None: w->unsetCursor(); break;
     }
 }

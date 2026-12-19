@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include <set>
 
 namespace destiny::model {
@@ -66,6 +67,56 @@ constexpr CameraField kCameraFields[] = {
     {param::kCameraTargetY, "注視点 Y", &CameraSettings::targetY, -1e6, 1e6},
     {param::kCameraTargetZ, "注視点 Z", &CameraSettings::targetZ, -1e6, 1e6},
 };
+
+/// Positions whose X, Y and Z move together along one 3D path in
+/// Interpolated mode.
+constexpr std::array<std::array<const char*, 3>, 4> kSpatialGroups{{
+    {param::kX, param::kY, param::kZ},
+    {param::kAnchorX, param::kAnchorY, param::kAnchorZ},
+    {param::kCameraX, param::kCameraY, param::kCameraZ},
+    {param::kCameraTargetX, param::kCameraTargetY, param::kCameraTargetZ},
+}};
+
+const std::array<const char*, 3>* spatialGroupOf(std::string_view path)
+{
+    for (const auto& g : kSpatialGroups) {
+        for (const char* p : g) {
+            if (path == p) {
+                return &g;
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// Value of the animation `a` of `path` on `clip`: in Interpolated mode, a
+/// member of a position moves along the 3D path of all members in that mode.
+double evaluate(const Clip& clip, std::string_view path, const Animation& a, double frame)
+{
+    if (a.motion.mode != MotionMode::Interpolated) {
+        return a.valueAt(frame);
+    }
+    const auto* group = spatialGroupOf(path);
+    if (!group) {
+        return a.valueAt(frame);
+    }
+    std::vector<const Animation*> members;
+    std::size_t self = 0;
+    for (const char* p : *group) {
+        const auto it = clip.animations.find(p);
+        if (it == clip.animations.end() || it->second.empty() ||
+            it->second.motion.mode != MotionMode::Interpolated) {
+            continue;
+        }
+        if (path == p) {
+            self = members.size();
+        }
+        members.push_back(&it->second);
+    }
+    std::array<double, 3> out{};
+    interpolatedPath(members, frame, out.data());
+    return out[self];
+}
 
 /// Splits "effect.<id>.<key>"; the id is a 36 character UUID.
 bool splitEffectPath(std::string_view path, EffectId* id, std::string* key)
@@ -283,7 +334,7 @@ double valueAt(const Clip& clip, std::string_view path, double localFrame)
         return 0.0;
     }
     if (const Animation* a = animationIn(*s)) {
-        return a->valueAt(localFrame);
+        return evaluate(clip, path, *a, localFrame);
     }
     return s->plainValue;
 }
@@ -297,7 +348,7 @@ Transform transformAt(const Clip& clip, double localFrame)
     for (const auto& f : kTransformFields) {
         const auto it = clip.animations.find(f.path);
         if (it != clip.animations.end() && !it->second.empty()) {
-            t.*(f.member) = it->second.valueAt(localFrame);
+            t.*(f.member) = evaluate(clip, f.path, it->second, localFrame);
         }
     }
     // Keep evaluated values valid even between extreme keyframes.
@@ -317,7 +368,7 @@ CameraSettings cameraSettingsAt(const Clip& clip, double localFrame)
     for (const auto& f : kCameraFields) {
         const auto it = clip.animations.find(f.path);
         if (it != clip.animations.end() && !it->second.empty()) {
-            c.*(f.member) = std::clamp(it->second.valueAt(localFrame), f.min, f.max);
+            c.*(f.member) = std::clamp(evaluate(clip, f.path, it->second, localFrame), f.min, f.max);
         }
     }
     return c;
@@ -387,6 +438,25 @@ void shiftKeyframes(Clip& clip, std::int64_t delta)
     }
 }
 
+namespace {
+
+/// Motion for a value that starts moving: the one of the other axes of its
+/// position, so X, Y and Z keep moving together.
+Motion groupMotion(const Clip& clip, std::string_view path)
+{
+    if (const auto* group = spatialGroupOf(path)) {
+        for (const char* p : *group) {
+            const auto it = clip.animations.find(p);
+            if (p != path && it != clip.animations.end() && !it->second.empty()) {
+                return it->second.motion;
+            }
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 namespace edit {
 
 EditResult setKeyframe(Timeline& tl, const ClipId& id, const std::string& path, const Keyframe& key)
@@ -399,7 +469,12 @@ EditResult setKeyframe(Timeline& tl, const ClipId& id, const std::string& path, 
     if (!inRange(s.info, key.value)) {
         return rangeError(s.info);
     }
-    (*s.map)[s.mapKey].set(key);
+    const bool fresh = !animationIn(s);
+    Animation& a = (*s.map)[s.mapKey];
+    if (fresh) {
+        a.motion = groupMotion(*c, path);
+    }
+    a.set(key);
     return EditResult::success();
 }
 
@@ -454,7 +529,7 @@ EditResult clearAnimation(Timeline& tl, const ClipId& id, const std::string& pat
     if (!a) {
         return EditResult::failure("アニメーションがありません");
     }
-    const double value = a->valueAt(static_cast<double>(atFrame));
+    const double value = valueAt(*c, path, static_cast<double>(atFrame));
     s.map->erase(s.mapKey);
     *s.plain = std::clamp(value, s.info.min, s.info.max);
     if (s.info.minExclusive && *s.plain <= s.info.min) {
@@ -571,6 +646,55 @@ EditResult setKeyframeBezier(Timeline& tl, const ClipId& id, const std::string& 
     return EditResult::success();
 }
 
+EditResult setMotion(Timeline& tl, const ClipId& id, const std::string& path, const Motion& motion)
+{
+    if (!validMotion(motion)) {
+        return EditResult::failure("移動方法の設定が範囲外です（間隔は 1〜100000 フレーム）");
+    }
+    Clip* c = nullptr;
+    Slot s;
+    if (auto r = editableSlot(tl, id, path, &c, &s); !r) {
+        return r;
+    }
+    std::vector<std::string> paths{path};
+    if (const auto* group = spatialGroupOf(path)) {
+        for (const char* p : *group) {
+            if (p != path && c->animations.contains(p)) {
+                paths.emplace_back(p); // the other axes that move: one path in 3D
+            }
+        }
+    }
+    for (const auto& p : paths) {
+        Slot slot;
+        if (auto r = editableSlot(tl, id, p, &c, &slot); !r) {
+            return r;
+        }
+        Animation* a = animationIn(slot);
+        if (!a) {
+            // Not moving yet: from the start to the end of the object, both at
+            // the current value (move the end point to set where it goes).
+            const double v = slot.plainValue;
+            Animation fresh;
+            fresh.set(Keyframe{0, v, Interpolation::Linear});
+            if (c->duration > 1) {
+                fresh.set(Keyframe{c->duration - 1, v, Interpolation::Linear});
+            }
+            a = &((*slot.map)[slot.mapKey] = std::move(fresh));
+        }
+        a->motion = motion;
+    }
+    return EditResult::success();
+}
+
 } // namespace edit
+
+std::vector<std::string> spatialGroup(std::string_view path)
+{
+    std::vector<std::string> out;
+    if (const auto* g = spatialGroupOf(path)) {
+        out.assign(g->begin(), g->end());
+    }
+    return out;
+}
 
 } // namespace destiny::model
