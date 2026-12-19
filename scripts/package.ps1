@@ -89,15 +89,14 @@ Run cmake @('--install', $buildDir, '--prefix', $dist)
 
 # The full license texts (LGPL-3.0, GPL-3.0, LGPL-2.1) are installed by CMake from resources\licenses.
 
-# The Visual C++ runtime: copy its DLLs next to Destiny.exe when Visual Studio provides them,
-# so the app starts on a PC without the runtime installed.
-if ($env:VCToolsRedistDir) {
-    $crt = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($crt) { Copy-Item (Join-Path $crt.FullName '*.dll') $dist -Force }
-}
+# The Visual C++ runtime DLLs are installed next to Destiny.exe by CMake (InstallRequiredSystemLibraries).
 
 Step '起動確認（スモークテスト）'
+# Only Windows on PATH, like a PC without Qt or FFmpeg: the package must carry its DLLs.
+$savedPath = $env:PATH
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 $p = Start-Process (Join-Path $dist 'Destiny.exe') -ArgumentList '--smoke-test' -PassThru -Wait
+$env:PATH = $savedPath
 if ($p.ExitCode -ne 0) { Fail "パッケージした Destiny.exe の起動確認に失敗しました（終了コード $($p.ExitCode)）" }
 
 $version = (Select-String -Path (Join-Path $root 'CMakeLists.txt') -Pattern 'VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value

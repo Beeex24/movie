@@ -56,8 +56,13 @@ jobs:
       - name: Smoke test of the packaged app
         shell: pwsh
         run: |
+          # Like a user's PC: only Windows on PATH, so the Qt / FFmpeg / Visual C++
+          # DLLs must come from the package itself.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item env:QT_PLUGIN_PATH, env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
           $p = Start-Process dist/Destiny/Destiny.exe -ArgumentList "--smoke-test" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
+          Get-ChildItem dist/Destiny | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Installer (Inno Setup)
         shell: pwsh
