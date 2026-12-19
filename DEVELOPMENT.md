@@ -98,7 +98,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、移動方法・キーフレーム・カメラの UI テストで検出なし |
 | ThreadSanitizer | ✅ モデル・描画のテストで検出なし。UI テストの警告は従来と同じ Qt 内部（描画スレッドからの受け渡し）の誤検出 |
 | 表示確認 | ✅ 3D の軌道（補間移動・曲線移動）、移動方法のボタン・一覧・設定の画面 |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テスト・パッケージは実行） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：移動経路はオブジェクトの位置だけ（カメラの軌道は描かない）。移動量指定は 1 フレームあたりの量で保存
 
