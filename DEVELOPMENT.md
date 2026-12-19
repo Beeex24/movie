@@ -98,7 +98,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、合成モード・移動方法・カメラの UI テストで検出なし |
 | ThreadSanitizer | ✅ 合成モードの描画のテストで検出なし |
 | 表示確認 | ✅ 13 種の合成モードの比較、自動スクロールの 3 場面、プロパティ |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：通常以外の合成モードの 3D オブジェクトは奥行きの重なり判定に入らない。表示速度・文字毎に個別オブジェクトは未実装
 
