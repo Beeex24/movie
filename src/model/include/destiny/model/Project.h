@@ -37,6 +37,27 @@ enum class ClipKind { Video, Audio, Image, Text, Camera };
 /// space, seen in perspective.
 enum class RenderMode { Standard, Extended };
 
+/// How a visual object is combined with what is below it (合成モード, as in
+/// AviUtl). B(base, object) per channel on 0..1 colours; docs/BLEND.md.
+enum class BlendMode {
+    Normal,      ///< 通常: the object over the base
+    Add,         ///< 加算: min(1, b + s)
+    Subtract,    ///< 減算: max(0, b - s)
+    Multiply,    ///< 乗算: b * s
+    Screen,      ///< スクリーン: 1 - (1 - b)(1 - s)
+    Overlay,     ///< オーバーレイ: multiply or screen by the base
+    Lighten,     ///< 比較(明): max(b, s)
+    Darken,      ///< 比較(暗): min(b, s)
+    Luminosity,  ///< 輝度: the object's luminance with the base's hue and saturation
+    Color,       ///< 色差: the object's hue and saturation with the base's luminance
+    LinearBurn,  ///< 陰影: max(0, b + s - 1)
+    LinearLight, ///< 明暗: clamp(b + 2s - 1)
+    Difference,  ///< 差分: |b - s|
+};
+inline constexpr int kBlendModeCount = 13;
+[[nodiscard]] const char* toString(BlendMode mode) noexcept;
+[[nodiscard]] std::optional<BlendMode> blendModeFromString(std::string_view s) noexcept;
+
 [[nodiscard]] TrackKind trackKindFor(ClipKind kind) noexcept;
 /// Media whose length is limited by the source file (video/audio).
 [[nodiscard]] bool hasSourceLength(ClipKind kind) noexcept;
@@ -130,6 +151,9 @@ struct TextStyle {
     bool background = false;
     std::uint32_t backgroundColor = 0x99000000;
     double backgroundPadding = 16.0;
+    /// 自動スクロール: over the object's length the text moves up from just
+    /// below the frame to just above it (credits), around its placed position.
+    bool autoScroll = false;
 
     friend bool operator==(const TextStyle&, const TextStyle&) = default;
 };
@@ -165,6 +189,7 @@ struct Clip {
     TextStyle textStyle;          ///< text objects
     Transform transform;          ///< visual objects
     RenderMode renderMode = RenderMode::Standard; ///< visual objects
+    BlendMode blendMode = BlendMode::Normal;      ///< visual objects (合成モード)
     /// Extended objects: never filmed by a camera control object, even inside
     /// its target layers (drawn with the default camera instead).
     bool cameraExcluded = false;

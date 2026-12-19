@@ -103,8 +103,14 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
         layer.effectContext.seed = std::hash<Uuid>{}(clip.id);
     }
 
+    layer.blendMode = clip.blendMode;
     if (clip.kind == ClipKind::Text) {
         layer.kind = LayerKind::Text;
+        if (clip.textStyle.autoScroll) {
+            const std::int64_t local = std::clamp<std::int64_t>(frame - clip.start, 0, clip.duration - 1);
+            layer.scrollProgress =
+                clip.duration > 1 ? static_cast<double>(local) / static_cast<double>(clip.duration - 1) : 0.0;
+        }
         layer.text = clip.text;
         layer.textStyle = clip.textStyle;
         layer.textScaleX = t.scaleX * canvasScale;
@@ -391,6 +397,121 @@ void compositeTransformed(RgbaImage& canvas, const RgbaImage& layer, double cent
             dst[3] = static_cast<std::uint8_t>(std::clamp(std::lround(255.0 * s[3] + dst[3] * inv), 0L, 255L));
         }
     }
+    });
+}
+
+double autoScrollOffset(double progress, int canvasHeight, int pictureHeight)
+{
+    const double travel = (static_cast<double>(canvasHeight) + static_cast<double>(pictureHeight)) / 2.0;
+    return travel * (1.0 - 2.0 * std::clamp(progress, 0.0, 1.0));
+}
+
+namespace {
+
+double lum(const double c[3])
+{
+    return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+}
+
+/// W3C SetLum with ClipColor: c with luminance l, kept inside 0..1.
+void setLum(double c[3], double l)
+{
+    const double d = l - lum(c);
+    for (int k = 0; k < 3; ++k) {
+        c[k] += d;
+    }
+    const double L = lum(c);
+    const double n = std::min({c[0], c[1], c[2]});
+    const double x = std::max({c[0], c[1], c[2]});
+    if (n < 0.0 && L - n > 1e-12) {
+        for (int k = 0; k < 3; ++k) {
+            c[k] = L + (c[k] - L) * L / (L - n);
+        }
+    }
+    if (x > 1.0 && x - L > 1e-12) {
+        for (int k = 0; k < 3; ++k) {
+            c[k] = L + (c[k] - L) * (1.0 - L) / (x - L);
+        }
+    }
+}
+
+} // namespace
+
+void blendColor(model::BlendMode mode, double b[3], const double s[3])
+{
+    using model::BlendMode;
+    switch (mode) {
+    case BlendMode::Luminosity: { // the object's luminance on the base's colour
+        const double l = lum(s);
+        setLum(b, l);
+        return;
+    }
+    case BlendMode::Color: { // the object's colour with the base's luminance
+        const double l = lum(b);
+        for (int k = 0; k < 3; ++k) {
+            b[k] = s[k];
+        }
+        setLum(b, l);
+        return;
+    }
+    default: break;
+    }
+    for (int k = 0; k < 3; ++k) {
+        const double cb = b[k];
+        const double cs = s[k];
+        double r = cs;
+        switch (mode) {
+        case BlendMode::Normal: r = cs; break;
+        case BlendMode::Add: r = std::min(1.0, cb + cs); break;
+        case BlendMode::Subtract: r = std::max(0.0, cb - cs); break;
+        case BlendMode::Multiply: r = cb * cs; break;
+        case BlendMode::Screen: r = cb + cs - cb * cs; break;
+        case BlendMode::Overlay: r = cb < 0.5 ? 2.0 * cb * cs : 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs); break;
+        case BlendMode::Lighten: r = std::max(cb, cs); break;
+        case BlendMode::Darken: r = std::min(cb, cs); break;
+        case BlendMode::LinearBurn: r = std::max(0.0, cb + cs - 1.0); break;
+        case BlendMode::LinearLight: r = std::clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0); break;
+        case BlendMode::Difference: r = std::abs(cb - cs); break;
+        case BlendMode::Luminosity:
+        case BlendMode::Color: break; // above
+        }
+        b[k] = r;
+    }
+}
+
+void compositeBlended(RgbaImage& canvas, const RgbaImage& picture, model::BlendMode mode)
+{
+    if (mode == model::BlendMode::Normal) {
+        compositePremultiplied(canvas, picture);
+        return;
+    }
+    if (canvas.width != picture.width || canvas.height != picture.height) {
+        return;
+    }
+    parallelFor(canvas.height, 16, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            std::uint8_t* d = canvas.pixel(0, y);
+            const std::uint8_t* s = picture.pixel(0, y);
+            for (int x = 0; x < canvas.width; ++x, d += 4, s += 4) {
+                if (s[3] == 0) {
+                    continue;
+                }
+                const double sa = s[3] / 255.0;
+                const double da = d[3] / 255.0;
+                double cs[3], cb[3];
+                for (int k = 0; k < 3; ++k) {
+                    cs[k] = std::min(1.0, s[k] / 255.0 / sa); // straight colours
+                    cb[k] = da > 0.0 ? std::min(1.0, d[k] / 255.0 / da) : 0.0;
+                }
+                double mixed[3] = {cb[0], cb[1], cb[2]};
+                blendColor(mode, mixed, cs);
+                for (int k = 0; k < 3; ++k) {
+                    const double v = sa * da * mixed[k] + sa * (1.0 - da) * cs[k] + (1.0 - sa) * da * cb[k];
+                    d[k] = static_cast<std::uint8_t>(std::clamp(std::lround(v * 255.0), 0L, 255L));
+                }
+                d[3] = static_cast<std::uint8_t>(std::clamp(std::lround((sa + da - sa * da) * 255.0), 0L, 255L));
+            }
+        }
     });
 }
 

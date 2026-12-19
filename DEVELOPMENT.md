@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.26.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.27.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.26.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.27.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,20 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-19 合成モードとテキストの自動スクロール 完了（0.27.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件（警告=エラーの設定） |
+| テスト | ✅ 295/295 成功、GPU の 2 件は環境なしでスキップ（追加 6 件：合成の式 2、透明度との合成 1、スクロールの量 1、描画・保存 1、プロパティ 1） |
+| 互換性 | ✅ 形式 12 以前のファイルは変換なしで開ける。通常の合成の描画は従来と同じ（既存の描画のテストすべて成功） |
+| AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、合成モード・移動方法・カメラの UI テストで検出なし |
+| ThreadSanitizer | ✅ 合成モードの描画のテストで検出なし |
+| 表示確認 | ✅ 13 種の合成モードの比較、自動スクロールの 3 場面、プロパティ |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+
+**制限・未実装**：通常以外の合成モードの 3D オブジェクトは奥行きの重なり判定に入らない。表示速度・文字毎に個別オブジェクトは未実装
+
 
 ### 2026-12-19 移動方法（AviUtl の移動モード）と移動経路 完了（0.26.0、Windows 実機での確認を除く）
 | 項目 | 結果 |

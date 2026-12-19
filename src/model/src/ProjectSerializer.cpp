@@ -306,7 +306,8 @@ json textStyleToJson(const TextStyle& s)
             {"shadowBlur", s.shadowBlur},
             {"background", s.background},
             {"backgroundColor", colorToString(s.backgroundColor)},
-            {"backgroundPadding", s.backgroundPadding}};
+            {"backgroundPadding", s.backgroundPadding},
+            {"autoScroll", s.autoScroll}};
 }
 
 TextStyle textStyleFromJson(const json& j)
@@ -333,6 +334,7 @@ TextStyle textStyleFromJson(const json& j)
     s.background = j.value("background", d.background);
     s.backgroundColor = colorFromJson(j, "backgroundColor", d.backgroundColor);
     s.backgroundPadding = j.value("backgroundPadding", d.backgroundPadding);
+    s.autoScroll = j.value("autoScroll", d.autoScroll);
     return s;
 }
 
@@ -534,6 +536,9 @@ json clipToJson(const Clip& c)
     if (c.kind == ClipKind::Camera) {
         j["camera"] = cameraToJson(c.camera);
     }
+    if (c.blendMode != BlendMode::Normal) {
+        j["blendMode"] = toString(c.blendMode);
+    }
     if (c.transitionIn) {
         j["transitionIn"] = {{"duration", c.transitionIn->duration},
                              {"effect", effectsToJson({c.transitionIn->effect}).at(0)}};
@@ -576,6 +581,13 @@ Clip clipFromJson(const json& j)
         } else if (mode != "standard") {
             fail("不明な描画方式です: " + mode);
         }
+    }
+    if (j.contains("blendMode")) {
+        const auto blend = blendModeFromString(j.at("blendMode").get<std::string>());
+        if (!blend) {
+            fail("不明な合成モードです: " + j.at("blendMode").get<std::string>());
+        }
+        c.blendMode = *blend;
     }
     if (j.contains("fade")) {
         c.fade.inFrames = j.at("fade").value("in", std::int64_t{0});
@@ -702,6 +714,9 @@ void migrate_10_to_11(json& /*doc*/) {}
 /// instead of the keys alone. Nothing to convert; older versions would
 /// ignore the motion.
 void migrate_11_to_12(json& /*doc*/) {}
+/// v12 -> v13: clips gained "blendMode" (合成モード; missing = normal) and
+/// text styles "autoScroll" (missing = off). Nothing to convert.
+void migrate_12_to_13(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -721,6 +736,7 @@ void migrate(json& doc)
         case 9: migrate_9_to_10(doc); break;
         case 10: migrate_10_to_11(doc); break;
         case 11: migrate_11_to_12(doc); break;
+        case 12: migrate_12_to_13(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

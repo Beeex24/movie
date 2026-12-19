@@ -191,7 +191,7 @@ TEST_CASE("excluding objects from the camera: edit and file", "[camera][camera-t
     CHECK_FALSE(edit::setCameraExcluded(tl, cam.id, true)); // cameras are not filmed
 
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 12") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 13") != std::string::npos);
     LoadResult r = parseProject(json, {});
     REQUIRE(r.data);
     CHECK(r.data->scenes[0].timeline.findClip(text.id)->cameraExcluded);

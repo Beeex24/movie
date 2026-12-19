@@ -72,6 +72,7 @@ add_executable(destiny_render_tests
     render/test_space3d.cpp
     render/test_space3d_stability.cpp
     render/test_frame_plan.cpp
+    render/test_blend_modes.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_render_tests PRIVATE Destiny::render Catch2::Catch2WithMain)
@@ -116,6 +117,7 @@ add_executable(destiny_ui_tests
     app/test_extended_ui.cpp
     app/test_camera_ui.cpp
     app/test_motion_path_ui.cpp
+    app/test_blend_ui.cpp
     app/test_gizmo.cpp
     app/test_camera_export.cpp
     app/test_export.cpp

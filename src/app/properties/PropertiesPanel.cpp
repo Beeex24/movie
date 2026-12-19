@@ -288,6 +288,22 @@ void PropertiesPanel::buildTransform(QWidget* host)
     m_renderMode->addItem(tr("拡張描画（3D）"), static_cast<int>(RenderMode::Extended));
     m_renderMode->setToolTip(tr("拡張描画：オブジェクトを 3D 空間の板として置き、奥行き（Z）と X・Y 軸の回転を使えます。\n"
                                 "切り替えても位置・拡大率・回転・不透明度はそのまま残ります"));
+    m_blendMode = named(new QComboBox(m_transform), "prop.blendMode");
+    // AviUtl's names and order.
+    const std::pair<BlendMode, QString> blendNames[] = {
+        {BlendMode::Normal, tr("通常")},        {BlendMode::Add, tr("加算")},
+        {BlendMode::Subtract, tr("減算")},      {BlendMode::Multiply, tr("乗算")},
+        {BlendMode::Screen, tr("スクリーン")},  {BlendMode::Overlay, tr("オーバーレイ")},
+        {BlendMode::Lighten, tr("比較(明)")},   {BlendMode::Darken, tr("比較(暗)")},
+        {BlendMode::Luminosity, tr("輝度")},    {BlendMode::Color, tr("色差")},
+        {BlendMode::LinearBurn, tr("陰影")},    {BlendMode::LinearLight, tr("明暗")},
+        {BlendMode::Difference, tr("差分")},
+    };
+    for (const auto& [mode, name] : blendNames) {
+        m_blendMode->addItem(name, static_cast<int>(mode));
+    }
+    m_blendMode->setToolTip(tr("下のレイヤーとの合成のしかた。拡張描画（3D）で通常以外にすると、"
+                               "前後の 3D オブジェクトとの奥行きの重なりは計算せず、レイヤーの順に重ねます"));
     m_z = named(makeSpin(m_transform, -100000, 100000, 1, 10, tr(" px")), "prop.z");
     m_z->setToolTip(tr("奥行き。プラスで奥へ、マイナスで手前へ（-1024 px で視点の位置）"));
     m_scaleZ = named(makeSpin(m_transform, 0.1, 10000, 1, 1, QStringLiteral(" %")), "prop.scaleZ");
@@ -320,6 +336,7 @@ void PropertiesPanel::buildTransform(QWidget* host)
         return field;
     };
     form->addRow(tr("描画方式"), m_renderMode);
+    form->addRow(tr("合成モード"), m_blendMode);
     form->addRow(tr("X"), withKey(m_x, key(param::kX)));
     form->addRow(tr("Y"), withKey(m_y, key(param::kY)));
     form->addRow(tr("Z"), extended(withKey(m_z, key(param::kZ))));
@@ -354,6 +371,18 @@ void PropertiesPanel::buildTransform(QWidget* host)
         reload();
     });
 
+    connect(m_blendMode, &QComboBox::currentIndexChanged, this, [this](int) {
+        const Clip* c = clip();
+        if (!c) {
+            return;
+        }
+        const auto mode = static_cast<BlendMode>(m_blendMode->currentData().toInt());
+        if (mode == c->blendMode) {
+            return;
+        }
+        const Uuid id = c->id;
+        m_session.editTimeline(tr("合成モードの変更"), [&](Timeline& tl) { return edit::setBlendMode(tl, id, mode); });
+    });
     connect(m_renderMode, &QComboBox::currentIndexChanged, this, [this](int) {
         const Clip* c = clip();
         if (!c) {
@@ -565,6 +594,9 @@ void PropertiesPanel::buildText(QWidget* host)
     m_shadowY = named(makeSpin(m_text, -1000, 1000, 1, 1, QStringLiteral(" y")), "prop.shadowY");
     m_shadowBlur = named(makeSpin(m_text, 0, 200, 1, 1, tr(" ぼかし")), "prop.shadowBlur");
     m_background = named(new QCheckBox(tr("背景"), m_text), "prop.background");
+    m_autoScroll = named(new QCheckBox(tr("自動スクロール"), m_text), "prop.autoScroll");
+    m_autoScroll->setToolTip(tr("オブジェクトの長さの間に、文字が画面の下から上へ流れます（エンドロール）。\n"
+                                "位置（Y）はスクロールの中心になります"));
     m_backgroundColor = named(new ColorButton(m_text), "prop.backgroundColor");
     m_backgroundPadding = named(makeSpin(m_text, 0, 1000, 0, 2, tr(" px 余白")), "prop.backgroundPadding");
 
@@ -578,6 +610,7 @@ void PropertiesPanel::buildText(QWidget* host)
     form->addRow(m_shadow, row(m_text, {m_shadowColor, m_shadowBlur}));
     form->addRow(QString(), row(m_text, {m_shadowX, m_shadowY}));
     form->addRow(m_background, row(m_text, {m_backgroundColor, m_backgroundPadding}));
+    form->addRow(QString(), m_autoScroll);
 
     auto styleNum = [this](QDoubleSpinBox* box, const char* field, double TextStyle::*member) {
         connect(box, &QDoubleSpinBox::valueChanged, this,
@@ -601,6 +634,7 @@ void PropertiesPanel::buildText(QWidget* host)
     styleBool(m_outline, "outline", &TextStyle::outline);
     styleBool(m_shadow, "shadow", &TextStyle::shadow);
     styleBool(m_background, "background", &TextStyle::background);
+    styleBool(m_autoScroll, "autoScroll", &TextStyle::autoScroll);
 
     auto styleColor = [this](ColorButton* b, const char* field, std::uint32_t TextStyle::*member) {
         connect(b, &ColorButton::colorChanged, this,
@@ -706,6 +740,10 @@ void PropertiesPanel::reload()
             const QSignalBlocker b(m_renderMode);
             m_renderMode->setCurrentIndex(m_renderMode->findData(static_cast<int>(c->renderMode)));
         }
+        {
+            const QSignalBlocker b(m_blendMode);
+            m_blendMode->setCurrentIndex(m_blendMode->findData(static_cast<int>(c->blendMode)));
+        }
         if (auto* form = qobject_cast<QFormLayout*>(m_transform->layout())) {
             for (QWidget* w : m_extendedRows) {
                 form->setRowVisible(w, ext);
@@ -798,7 +836,8 @@ void PropertiesPanel::reload()
                                      {m_italic, s.italic},
                                      {m_outline, s.outline},
                                      {m_shadow, s.shadow},
-                                     {m_background, s.background}}) {
+                                     {m_background, s.background},
+                                     {m_autoScroll, s.autoScroll}}) {
             const QSignalBlocker b(button);
             button->setChecked(value);
         }

@@ -65,6 +65,12 @@ struct Layer {
     std::optional<model::Effect> transition;
     std::vector<Layer> transitionFrom;
     double transitionProgress = 0.0;
+    /// 合成モード: Normal is drawn straight onto the canvas; other modes are
+    /// drawn onto a transparent picture first and combined (compositeBlended).
+    model::BlendMode blendMode = model::BlendMode::Normal;
+    /// Text 自動スクロール: 0 at the object's first frame, 1 at its last; the
+    /// renderer moves the text from below the frame to above it.
+    std::optional<double> scrollProgress;
 
     friend bool operator==(const Layer&, const Layer&) = default;
 };
@@ -133,6 +139,17 @@ void setDraft(FramePlan& plan, bool draft);
 
 /// Draws a PREMULTIPLIED picture of the canvas size over the canvas ("over").
 void compositePremultiplied(RgbaImage& canvas, const RgbaImage& picture);
+/// Combines `picture` (premultiplied, the size of the canvas) with the
+/// canvas by `mode` (合成モード; Normal = compositePremultiplied). Per pixel
+/// (W3C compositing): result = s·b·B(Cb, Cs) + s·(1−b)·Cs + (1−s)·b·Cb,
+/// alpha = s + b − s·b, with s / b the picture's / canvas' alpha.
+void compositeBlended(RgbaImage& canvas, const RgbaImage& picture, model::BlendMode mode);
+/// B(Cb, Cs) of a mode on straight colours 0..1 (rgb in place in `base`).
+void blendColor(model::BlendMode mode, double base[3], const double source[3]);
+/// Vertical offset (canvas pixels, in the picture's own axes) of an
+/// auto-scrolled text picture `pictureHeight` tall on a canvas
+/// `canvasHeight` tall at `progress` 0..1: from just below to just above.
+[[nodiscard]] double autoScrollOffset(double progress, int canvasHeight, int pictureHeight);
 
 /// Unrotated box of a layer image of the given size centred at (cx, cy).
 [[nodiscard]] Rect centeredRect(double centerX, double centerY, int width, int height);

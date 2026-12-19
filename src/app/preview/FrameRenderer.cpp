@@ -278,7 +278,14 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
     // has none. `movable` is the same picture when it is a temporary the
     // caller may take, null when it belongs to the effect cache.
     auto withPicture = [&](const render::Layer& layer,
-                           const std::function<void(const RgbaImage&, RgbaImage*, double, double)>& use) {
+                           const std::function<void(const RgbaImage&, RgbaImage*, double, double)>& place) {
+        // 自動スクロール: the text moves through the frame along its own vertical axis.
+        auto use = [&](const RgbaImage& img, RgbaImage* movable, double ox, double oy) {
+            if (layer.scrollProgress) {
+                oy += render::autoScrollOffset(*layer.scrollProgress, ch, img.height);
+            }
+            place(img, movable, ox, oy);
+        };
         if (!layer.effects.empty()) {
             // Effects are the expensive part: reuse an identical earlier result.
             const std::filesystem::path path = pathOf(layer);
@@ -345,7 +352,10 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
     };
 
     auto plainExtended = [&](const render::Layer& layer) {
-        return layer.space && !(layer.transition && render::findTransitionProcessor(layer.transition->type));
+        // Layers with a 合成モード are combined with what is below them one by
+        // one, so they are not part of a depth-sorted group.
+        return layer.space && layer.blendMode == model::BlendMode::Normal &&
+               !(layer.transition && render::findTransitionProcessor(layer.transition->type));
     };
 
     for (std::size_t index = 0; index < plan.layers.size(); ++index) {
@@ -368,8 +378,15 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         }
         const render::TransitionProcessor* transition =
             layer.transition ? render::findTransitionProcessor(layer.transition->type) : nullptr;
-        if (!transition) {
+        if (!transition && layer.blendMode == model::BlendMode::Normal) {
             draw(canvas, layer, boxes);
+            continue;
+        }
+        if (!transition) {
+            // 合成モード: the object on its own transparent picture, then combined.
+            RgbaImage picture(cw, ch, 0, 0, 0, 0);
+            draw(picture, layer, boxes);
+            render::compositeBlended(canvas, picture, layer.blendMode);
             continue;
         }
         // シーンチェンジ: the incoming and the outgoing picture on their own
@@ -384,7 +401,7 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         ctx.scale = plan.canvasScale;
         ctx.seed = std::hash<Uuid>{}(layer.clip);
         transition->blend(to, from, layer.transitionProgress, *layer.transition, ctx);
-        render::compositePremultiplied(canvas, to);
+        render::compositeBlended(canvas, to, layer.blendMode);
     }
     return canvas;
 }

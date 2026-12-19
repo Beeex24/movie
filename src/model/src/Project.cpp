@@ -15,6 +15,37 @@ bool isVisual(ClipKind kind) noexcept
     return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Text;
 }
 
+const char* toString(BlendMode mode) noexcept
+{
+    switch (mode) {
+    case BlendMode::Normal: return "normal";
+    case BlendMode::Add: return "add";
+    case BlendMode::Subtract: return "subtract";
+    case BlendMode::Multiply: return "multiply";
+    case BlendMode::Screen: return "screen";
+    case BlendMode::Overlay: return "overlay";
+    case BlendMode::Lighten: return "lighten";
+    case BlendMode::Darken: return "darken";
+    case BlendMode::Luminosity: return "luminosity";
+    case BlendMode::Color: return "color";
+    case BlendMode::LinearBurn: return "linearBurn";
+    case BlendMode::LinearLight: return "linearLight";
+    case BlendMode::Difference: return "difference";
+    }
+    return "normal";
+}
+
+std::optional<BlendMode> blendModeFromString(std::string_view s) noexcept
+{
+    for (int i = 0; i < kBlendModeCount; ++i) {
+        const auto m = static_cast<BlendMode>(i);
+        if (s == toString(m)) {
+            return m;
+        }
+    }
+    return std::nullopt;
+}
+
 bool hasSourceLength(ClipKind kind) noexcept
 {
     return kind == ClipKind::Video || kind == ClipKind::Audio;

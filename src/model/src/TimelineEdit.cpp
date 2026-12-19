@@ -517,6 +517,19 @@ EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode)
     return EditResult::success();
 }
 
+EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトには合成モードの設定がありません");
+    }
+    c->blendMode = mode;
+    return EditResult::success();
+}
+
 std::string checkCamera(const CameraSettings& c)
 {
     for (double v : {c.x, c.y, c.z, c.rotationX, c.rotationY, c.rotationZ, c.targetX, c.targetY, c.targetZ}) {

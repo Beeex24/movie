@@ -100,6 +100,7 @@ private:
     QDoubleSpinBox* m_opacity = nullptr;
     // Extended (3D) drawing
     QComboBox* m_renderMode = nullptr;
+    QComboBox* m_blendMode = nullptr; ///< 合成モード
     QDoubleSpinBox* m_z = nullptr;
     QDoubleSpinBox* m_scaleZ = nullptr;
     QDoubleSpinBox* m_rotationX = nullptr;
@@ -141,6 +142,7 @@ private:
     QDoubleSpinBox* m_shadowY = nullptr;
     QDoubleSpinBox* m_shadowBlur = nullptr;
     QCheckBox* m_background = nullptr;
+    QCheckBox* m_autoScroll = nullptr;
     ColorButton* m_backgroundColor = nullptr;
     QDoubleSpinBox* m_backgroundPadding = nullptr;
 };

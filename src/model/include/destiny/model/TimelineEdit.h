@@ -75,6 +75,8 @@ EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& transfo
 /// Every placement value (and its keyframes) is kept: values shared by both
 /// modes stay in effect, the 3D values return when switching back.
 EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode);
+/// 合成モード of a visual object.
+EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode);
 /// Visual objects: excluded from (or included in) camera control.
 EditResult setCameraExcluded(Timeline& tl, const ClipId& id, bool excluded);
 /// Camera control objects only. Values must pass checkCamera.

@@ -23,7 +23,7 @@ namespace destiny::model {
 ///   integer frames; no floating point is stored.
 /// - Asset paths are stored absolute and relative to the project file, so a
 ///   project folder that was moved or copied as a whole still finds its media.
-inline constexpr int kProjectFormatVersion = 12;
+inline constexpr int kProjectFormatVersion = 13;
 inline constexpr const char* kProjectFileExtension = ".destiny";
 /// Extension and format id used while the app was called "Kumiki" (0.1-0.6
 /// development builds). Still opened; always saved with the current names.
