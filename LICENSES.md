@@ -34,7 +34,7 @@
 - 実行時チェック：アプリは `avutil_license()` を読み、LGPL以外ならステータスバーに警告を出す（実装済）。
   配布用ビルド（CMake オプション `DESTINY_DISTRIBUTION=ON`。CI とインストーラはこれを使う）は、LGPL 以外の FFmpeg では起動を拒否する（Phase 10 で実装）。
 - 同梱するライセンス表記：`licenses\THIRD_PARTY_NOTICES.md`（一覧・著作権表示）、`LICENSES.md`、FFmpeg の `LICENSE.txt`、
-  LGPL-2.1 / LGPL-3.0 / GPL-3.0 の全文（CI が gnu.org から取得）。アプリの「ヘルプ > ライセンス情報」からも表示できる。
+  LGPL-2.1 / LGPL-3.0 / GPL-3.0 の全文（`resources/licenses/` の原文を CMake の install で同梱）。アプリの「ヘルプ > ライセンス情報」からも表示できる。
 - FFmpegのライセンス文、使用したビルドの configure オプション、対応するソースコード（または入手先）を同梱・提示する。
 - 利用規約（EULA）で、FFmpeg部分の改変やデバッグのためのリバースエンジニアリングを禁止しない（LGPL-2.1 §6）。
 

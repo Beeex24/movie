@@ -141,5 +141,11 @@ endif()
 install(FILES
     "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
     "${PROJECT_SOURCE_DIR}/LICENSES.md"
+    # Full license texts Qt (LGPL-3.0, which refers to GPL-3.0) and FFmpeg
+    # (LGPL-2.1) require to be shipped; kept in the repository (verbatim FSF
+    # texts) so packaging needs no download.
+    "${PROJECT_SOURCE_DIR}/resources/licenses/lgpl-3.0.txt"
+    "${PROJECT_SOURCE_DIR}/resources/licenses/gpl-3.0.txt"
+    "${PROJECT_SOURCE_DIR}/resources/licenses/lgpl-2.1.txt"
     DESTINATION licenses)
 target_compile_definitions(destiny_ui PRIVATE DESTINY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

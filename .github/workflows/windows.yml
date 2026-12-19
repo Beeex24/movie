@@ -53,14 +53,6 @@ jobs:
         # The prefix must be absolute (Qt's deployment refuses a relative one).
         run: cmake --install build/windows-msvc-release --prefix "${{ github.workspace }}/dist/Destiny"
 
-      - name: License texts (Qt LGPL-3.0 refers to GPL-3.0; FFmpeg LGPL-2.1)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist/Destiny/licenses | Out-Null
-          foreach ($name in "lgpl-3.0", "gpl-3.0", "lgpl-2.1") {
-            Invoke-WebRequest "https://www.gnu.org/licenses/$name.txt" -OutFile "dist/Destiny/licenses/$name.txt"
-          }
-
       - name: Smoke test of the packaged app
         shell: pwsh
         run: |

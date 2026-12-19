@@ -87,17 +87,7 @@ Step '配布用フォルダ（dist\Destiny）'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 Run cmake @('--install', $buildDir, '--prefix', $dist)
 
-# License texts referred to by Qt (LGPL-3.0, which refers to GPL-3.0) and FFmpeg (LGPL-2.1).
-$licenses = Join-Path $dist 'licenses'
-New-Item -ItemType Directory -Force $licenses | Out-Null
-foreach ($name in 'lgpl-3.0', 'gpl-3.0', 'lgpl-2.1') {
-    $file = Join-Path $licenses "$name.txt"
-    try {
-        Invoke-WebRequest "https://www.gnu.org/licenses/$name.txt" -OutFile $file -UseBasicParsing
-    } catch {
-        Write-Host "警告: $name.txt を取得できませんでした。配布前に licenses\ に置いてください。" -ForegroundColor Yellow
-    }
-}
+# The full license texts (LGPL-3.0, GPL-3.0, LGPL-2.1) are installed by CMake from resources\licenses.
 
 # The Visual C++ runtime: copy its DLLs next to Destiny.exe when Visual Studio provides them,
 # so the app starts on a PC without the runtime installed.
