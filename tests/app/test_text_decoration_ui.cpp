@@ -7,6 +7,7 @@
 
 #include "destiny/model/ProjectSerializer.h"
 #include "destiny/model/TimelineEdit.h"
+#include "destiny/render/Effects.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -236,4 +237,54 @@ TEST_CASE("visual check of text decorations", "[.][visual]")
     deco->setCurrentIndex(deco->findData(static_cast<int>(TextDecoration::Shadow)));
     QApplication::processEvents();
     REQUIRE(panel.grab().save(out + QStringLiteral("/text_decoration_properties.png")));
+}
+
+TEST_CASE("visual check of the flip effect", "[.][visual]")
+{
+    const QString out = qEnvironmentVariable("DESTINY_VISUAL_DIR");
+    if (out.isEmpty()) {
+        SKIP("DESTINY_VISUAL_DIR not set");
+    }
+    model::TextStyle s;
+    s.fontSize = 90;
+    s.color = 0xFFFF8040;
+    s.outlineColor = 0xFF102040;
+    s.decoration = TextDecoration::Outline;
+    const RgbaImage base = rasterizeText("反転 Flip →", model::resolvedTextStyle(s), 1.0, 1.0);
+    const model::EffectInfo* info = model::findEffectInfo(model::effect_type::kFlip);
+    REQUIRE(info);
+    const std::vector<std::pair<QString, std::vector<std::pair<const char*, double>>>> rows = {
+        {QStringLiteral("元の絵"), {{"horizontal", 0}}},
+        {QStringLiteral("左右反転"), {{"horizontal", 1}}},
+        {QStringLiteral("上下反転"), {{"horizontal", 0}, {"vertical", 1}}},
+        {QStringLiteral("輝度反転"), {{"horizontal", 0}, {"luminance", 1}}},
+        {QStringLiteral("色相反転"), {{"horizontal", 0}, {"hue", 1}}},
+        {QStringLiteral("透明度反転"), {{"horizontal", 0}, {"alpha", 1}}},
+    };
+    QImage sheet(260 + base.width, static_cast<int>(rows.size()) * (base.height + 16), QImage::Format_RGB32);
+    QPainter p(&sheet);
+    QLinearGradient g(0, 0, sheet.width(), 0);
+    g.setColorAt(0, QColor(40, 90, 160));
+    g.setColorAt(1, QColor(90, 160, 110));
+    p.fillRect(sheet.rect(), g);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        model::Effect e = model::makeEffect(*info);
+        for (const auto& [k, v] : rows[i].second) {
+            e.params[k] = v;
+        }
+        render::EffectedImage img;
+        img.image = base;
+        render::applyVideoEffects(img, {e}, {});
+        const QImage q(img.image.pixels.data(), img.image.width, img.image.height, img.image.width * 4,
+                       QImage::Format_RGBA8888);
+        const int y = static_cast<int>(i) * (base.height + 16);
+        p.drawImage(240, y + 8, q);
+        p.setPen(Qt::white);
+        QFont f = p.font();
+        f.setPixelSize(22);
+        p.setFont(f);
+        p.drawText(QRect(12, y, 220, base.height + 16), Qt::AlignVCenter, rows[i].first);
+    }
+    p.end();
+    REQUIRE(sheet.save(out + QStringLiteral("/flip_effect.png")));
 }

@@ -144,6 +144,7 @@ inline constexpr const char* kSharpen = "destiny.sharpen";
 inline constexpr const char* kCrop = "destiny.crop";
 inline constexpr const char* kScale = "destiny.scale";
 inline constexpr const char* kRotate = "destiny.rotate";
+inline constexpr const char* kFlip = "destiny.flip"; ///< 反転 (0.30.0)
 inline constexpr const char* kFade = "destiny.fade";
 inline constexpr const char* kVolume = "destiny.volume";
 // Effect phase 2 (colour)

@@ -66,6 +66,7 @@ EffectDefinition defineSharpen();
 EffectDefinition defineCrop();
 EffectDefinition defineScale();
 EffectDefinition defineRotate();
+EffectDefinition defineFlip();
 EffectDefinition defineFade();
 EffectDefinition defineVolume();
 EffectDefinition defineColorTone();

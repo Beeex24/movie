@@ -83,7 +83,7 @@ RgbaImage checker(int w, int h, int cell)
 
 TEST_CASE("transform effects are registered in their category", "[effects][transform-effects]")
 {
-    for (const char* t : {et::kRaster, et::kMosaic, et::kCrop, et::kScale, et::kRotate, et::kVibrate}) {
+    for (const char* t : {et::kRaster, et::kMosaic, et::kCrop, et::kScale, et::kRotate, et::kFlip, et::kVibrate}) {
         INFO(t);
         const model::EffectInfo* info = model::findEffectInfo(t);
         REQUIRE(info);
@@ -374,4 +374,64 @@ TEST_CASE("transform effects give the same pixels with any number of threads", "
     CHECK(one.image.pixels == many.image.pixels);
     CHECK(one.offsetX == many.offsetX);
     CHECK(one.offsetY == many.offsetY);
+}
+
+TEST_CASE("flip: mirror, luminance, hue and alpha", "[effects][transform-effects]")
+{
+    // 3 x 2: distinct pixels.
+    RgbaImage img(3, 2, 0, 0, 0, 255);
+    auto set = [&](int x, int y, int r, int g, int b, int a) {
+        std::uint8_t* p = img.pixel(x, y);
+        p[0] = static_cast<std::uint8_t>(r);
+        p[1] = static_cast<std::uint8_t>(g);
+        p[2] = static_cast<std::uint8_t>(b);
+        p[3] = static_cast<std::uint8_t>(a);
+    };
+    set(0, 0, 255, 0, 0, 255);   // red, top left
+    set(2, 0, 0, 0, 255, 255);   // blue, top right
+    set(0, 1, 0, 255, 0, 128);   // green, half transparent, bottom left
+    set(1, 1, 255, 255, 255, 0); // transparent
+    const Effect none = fx(et::kFlip, {{"horizontal", 0}});
+    CHECK(identity(none));
+    CHECK_FALSE(identity(fx(et::kFlip))); // left-right is on by default
+
+    const EffectedImage h = run(img, fx(et::kFlip, {{"horizontal", 1}}));
+    CHECK(h.image.pixel(2, 0)[0] == 255); // red moved to the right
+    CHECK(h.image.pixel(0, 0)[2] == 255);
+    CHECK(h.image.pixel(2, 1)[3] == 128);
+    CHECK(h.offsetX == 0.0); // around the picture's centre
+    const EffectedImage v = run(img, fx(et::kFlip, {{"horizontal", 0}, {"vertical", 1}}));
+    CHECK(v.image.pixel(0, 1)[0] == 255);
+    CHECK(v.image.pixel(0, 0)[1] == 255);
+    CHECK(v.image.pixel(0, 0)[3] == 128);
+    const EffectedImage both = run(img, fx(et::kFlip, {{"horizontal", 1}, {"vertical", 1}}));
+    CHECK(both.image.pixel(2, 1)[0] == 255); // = 180° turn
+
+    // 輝度反転: black <-> white, colours keep their hue (red stays reddish).
+    const EffectedImage l = run(img, fx(et::kFlip, {{"horizontal", 0}, {"luminance", 1}}));
+    CHECK(l.image.pixel(1, 0)[0] == 255); // black -> white
+    CHECK(l.image.pixel(1, 0)[1] == 255);
+    const std::uint8_t* red = l.image.pixel(0, 0);
+    CHECK(red[0] == 255);
+    CHECK(red[1] > 100); // brighter (red's luminance 76 -> 179)
+    CHECK(red[0] > red[1]);
+    CHECK(red[1] == red[2]);
+    // 色相反転: red -> cyan-ish with the same luminance.
+    const EffectedImage hu = run(img, fx(et::kFlip, {{"horizontal", 0}, {"hue", 1}}));
+    const std::uint8_t* cyan = hu.image.pixel(0, 0);
+    CHECK(cyan[0] == 0);
+    CHECK(cyan[1] > 100);
+    CHECK(cyan[1] == cyan[2]);
+    CHECK(hu.image.pixel(1, 0)[0] == 0); // grey (black) stays
+    // 透明度反転: every pixel.
+    const EffectedImage a = run(img, fx(et::kFlip, {{"horizontal", 0}, {"alpha", 1}}));
+    CHECK(a.image.pixel(0, 0)[3] == 0);
+    CHECK(a.image.pixel(0, 1)[3] == 127);
+    CHECK(a.image.pixel(1, 1)[3] == 255);
+    CHECK(a.image.pixel(1, 1)[0] == 255); // its colour shows now
+    // Odd sizes, large images (parallel rows): mirroring twice gives the original.
+    const RgbaImage big = checker(257, 131, 7);
+    const EffectedImage once = run(big, fx(et::kFlip, {{"vertical", 1}}));
+    CHECK(once.image.pixels != big.pixels);
+    CHECK(run(once.image, fx(et::kFlip, {{"vertical", 1}})).image.pixels == big.pixels);
 }

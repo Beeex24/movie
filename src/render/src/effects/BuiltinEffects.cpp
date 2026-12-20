@@ -161,6 +161,7 @@ void registerBuiltinEffects()
             builtin::defineCrop(),
             builtin::defineScale(),
             builtin::defineRotate(),
+            builtin::defineFlip(),
             builtin::defineVibrate(),
             builtin::defineGlow(),
             builtin::defineEmission(),
