@@ -98,7 +98,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、Phase 1〜3・カスタムオブジェクト・エフェクト・キーフレームの UI テストで検出なし |
 | ThreadSanitizer | ✅ Phase 3 の描画テスト（4 スレッドで同時にエクスプレッション）で検出なし |
 | 表示確認 | ✅ トリミング＋パスに沿って移動する星、Null の回転に従う子、wiggle の 3 フレーム、プロパティ、式の画面 |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：親子関係は 2D の合成（親の X・Y回転は子の位置を回さない）。シェイプのパスは点 8 個まで・ベジェハンドルなし。エクスプレッションは Lua（After Effects の JavaScript ではない）で音量は対象外。次は Phase 4（モーショントラッキング・マスクトラッキング・手ぶれ補正・パペットピン・パーティクルシステム・タイムリマップ・被写界深度）
 
