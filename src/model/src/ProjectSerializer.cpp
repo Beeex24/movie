@@ -573,6 +573,21 @@ json clipToJson(const Clip& c)
         }
         j["expressions"] = std::move(ex);
     }
+    if (!c.motionTracks.empty()) {
+        json tracks = json::array();
+        for (const MotionTrack& t : c.motionTracks) {
+            json points = json::array();
+            for (const auto& [f, p] : t.points) {
+                points.push_back(json::array({f, p.x, p.y, p.confidence}));
+            }
+            tracks.push_back({{"id", t.id.toString()},
+                              {"name", t.name},
+                              {"patternSize", t.patternSize},
+                              {"searchSize", t.searchSize},
+                              {"points", std::move(points)}});
+        }
+        j["motionTracks"] = std::move(tracks);
+    }
     return j;
 }
 
@@ -661,6 +676,26 @@ Clip clipFromJson(const json& j)
         }
         c.pathFollow.progress = std::clamp(pj.value("progress", 0.0), 0.0, 100.0);
         c.pathFollow.orient = pj.value("orient", false);
+    }
+    if (j.contains("motionTracks")) {
+        for (const json& tj : j.at("motionTracks")) {
+            MotionTrack t;
+            t.id = parseId(tj.at("id"), "トラック");
+            t.name = tj.value("name", "");
+            t.patternSize = tj.value("patternSize", 40);
+            t.searchSize = tj.value("searchSize", 120);
+            for (const json& pj : tj.at("points")) {
+                if (!pj.is_array() || pj.size() < 3) {
+                    fail("追跡の点が不正です");
+                }
+                TrackPoint p;
+                p.x = pj.at(1).get<double>();
+                p.y = pj.at(2).get<double>();
+                p.confidence = pj.size() > 3 ? pj.at(3).get<double>() : 1.0;
+                t.points[pj.at(0).get<std::int64_t>()] = p;
+            }
+            c.motionTracks.push_back(std::move(t));
+        }
     }
     if (j.contains("expressions")) {
         for (const auto& [path, code] : j.at("expressions").items()) {
@@ -788,6 +823,9 @@ void migrate_15_to_16(json& /*doc*/) {}
 /// v16 -> v17: clips of kind "null"; clips gained "parent", "pathFollow" and
 /// "expressions" (missing = none). Nothing to convert.
 void migrate_16_to_17(json& /*doc*/) {}
+/// v17 -> v18: video clips gained "motionTracks" (モーショントラッキング;
+/// missing = none). Nothing to convert.
+void migrate_17_to_18(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -812,6 +850,7 @@ void migrate(json& doc)
         case 14: migrate_14_to_15(doc); break;
         case 15: migrate_15_to_16(doc); break;
         case 16: migrate_16_to_17(doc); break;
+        case 17: migrate_17_to_18(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

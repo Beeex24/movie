@@ -18,6 +18,7 @@
 #include "media/WaveformCache.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
+#include "tracking/MotionTrackingDialog.h"
 
 #include "destiny/core/Timecode.h"
 
@@ -659,6 +660,19 @@ void TimelineCanvas::showClipMenu(const QPoint& globalPos)
         } else {
             menu.addAction(m_actions.get(id));
         }
+    }
+    // モーショントラッキング: one video object.
+    const auto& sel = m_controller.selection();
+    const model::Clip* one = sel.size() == 1 ? m_session.timeline().findClip(sel.front()) : nullptr;
+    if (one && one->kind == ClipKind::Video) {
+        menu.addSeparator();
+        const ClipId id = one->id;
+        QAction* track = menu.addAction(tr("モーショントラッキング…"), this, [this, id] {
+            auto* dialog = new MotionTrackingDialog(m_session, id, window());
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+        track->setObjectName(QStringLiteral("clip.motionTracking"));
     }
     menu.exec(globalPos);
 }

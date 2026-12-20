@@ -1,12 +1,12 @@
 # プロジェクトファイル形式（.destiny）
 
-UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 17**。
+UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バージョンは **formatVersion 18**。
 
 ## 全体
 ```json
 {
   "format": "destiny-project",
-  "formatVersion": 17,
+  "formatVersion": 18,
   "settings": { "width": 1920, "height": 1080, "frameRate": { "num": 30000, "den": 1001 }, "sampleRate": 48000 },
   "assets": [ ... ],
   "scenes": [ ... ]
@@ -107,6 +107,7 @@ UTF-8 の JSON。実装は `src/model/src/ProjectSerializer.cpp`、現行バー�
 | 5 | 0.8.0 | クリップとエフェクトに `animations`（キーフレーム）を追加。4→5 の変換では空（＝変更なし） |
 | 6 | 0.11.0 | エフェクトに `name`、パラメータに色（`"#RRGGBBAA"`）・文字（文字列）・座標（`key.x` / `key.y`）を追加。5→6 の変換は不要（v5 の内容はそのまま v6 として正しい）。古いアプリが文字のパラメータを読めずに拒否するのを避けるため版を上げた |
 | 7 | 0.16.0 | クリップに `transitionIn`（シーンチェンジ）を追加。6→7 の変換は不要（ない＝シーンチェンジなし） |
+| 18 | 0.34.0 | 動画のクリップに `motionTracks`（モーショントラッキング：`id`・`name`・`patternSize`・`searchSize`・`points`＝`[フレーム, x, y, 一致度]` の配列。動画の画素）。なければ省略。17→18 の変換は不要 |
 | 17 | 0.33.0 | クリップの種類 `null`（Null オブジェクト）。クリップに `parent`（親のクリップ ID）、`pathFollow`（`path`：シェイプのクリップ ID、`progress` 0〜100、`orient`）、`expressions`（値のパス → Lua の式）。どれもなければ省略。アニメーションのパス `pathProgress`。16→17 の変換は不要。自分自身を親にしたファイルは拒否 |
 | 16 | 0.31.0 | クリップに `trackMatte`（none / alpha / alphaInverted / luma / lumaInverted、none なら省略）と `matteKeepSource`。エフェクトの種類の追加（クロマキーなど）。15→16 の変換は不要 |
 | 15 | 0.29.0 | クリップの種類 `custom`（カスタムオブジェクト）と、その `generator`（エフェクトと同じ形）。14→15 の変換は不要（docs/CUSTOM_OBJECTS.md） |

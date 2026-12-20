@@ -224,6 +224,26 @@ struct PathFollow {
     friend bool operator==(const PathFollow&, const PathFollow&) = default;
 };
 
+/// One tracked position (モーショントラッキング), in the video's display pixels.
+struct TrackPoint {
+    double x = 0.0;
+    double y = 0.0;
+    double confidence = 1.0; ///< 0..1 (normalised correlation of the match)
+
+    friend bool operator==(const TrackPoint&, const TrackPoint&) = default;
+};
+
+/// A tracked feature of a video object: where it is at each analysed frame.
+struct MotionTrack {
+    Uuid id;
+    std::string name;
+    int patternSize = 40;  ///< side of the matched square, video pixels
+    int searchSize = 120;  ///< side of the square searched around the expected place
+    std::map<std::int64_t, TrackPoint> points; ///< by clip-relative frame
+
+    friend bool operator==(const MotionTrack&, const MotionTrack&) = default;
+};
+
 struct Clip {
     ClipId id;
     ClipKind kind = ClipKind::Video;
@@ -263,6 +283,8 @@ struct Clip {
     /// エクスプレッション: Lua expressions by animatable path; the result
     /// replaces the value (keyframes give `value`). See docs/EXPRESSIONS.md.
     std::map<std::string, std::string> expressions;
+    /// モーショントラッキング results (video objects). docs/TRACKING.md.
+    std::vector<MotionTrack> motionTracks;
 
     [[nodiscard]] std::int64_t end() const noexcept { return start + duration; } ///< exclusive
     friend bool operator==(const Clip&, const Clip&) = default;

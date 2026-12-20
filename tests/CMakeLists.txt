@@ -76,6 +76,7 @@ add_executable(destiny_render_tests
     render/test_phase1_effects.cpp
     render/test_phase2_effects.cpp
     render/test_phase3_render.cpp
+    render/test_motion_tracking.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_render_tests PRIVATE Destiny::render Catch2::Catch2WithMain)
@@ -98,6 +99,7 @@ add_executable(destiny_model_tests
     model/test_motion.cpp
     model/test_custom_objects.cpp
     model/test_phase3_model.cpp
+    model/test_motion_tracks.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_model_tests PRIVATE Destiny::model Destiny::render Catch2::Catch2WithMain)
@@ -128,6 +130,7 @@ add_executable(destiny_ui_tests
     app/test_phase1_ui.cpp
     app/test_phase2_ui.cpp
     app/test_phase3_ui.cpp
+    app/test_motion_tracking_ui.cpp
     app/test_gizmo.cpp
     app/test_camera_export.cpp
     app/test_export.cpp

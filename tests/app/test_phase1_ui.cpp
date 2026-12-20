@@ -114,7 +114,7 @@ TEST_CASE("track matte in a project", "[phase1-ui]")
 
     // Saved and loaded.
     const std::string json = model::serializeProject(s.project(), {});
-    CHECK(json.find("\"formatVersion\": 17") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 18") != std::string::npos);
     CHECK(json.find("\"trackMatte\": \"alpha\"") != std::string::npos);
     const auto loaded = model::parseProject(json, {});
     INFO(loaded.error);

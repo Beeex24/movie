@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.33.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.34.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.33.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.34.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,21 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-20 追加開発 Phase 4（モーショントラッキングのみ）完了（0.34.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件 |
+| テスト | ✅ 348/348 成功、GPU の 2 件は環境なしでスキップ（追加 7 件：モデル 3、エンジン 3、アプリ 1） |
+| 精度 | ✅ 合成画像で 1 画素未満の動きを含め誤差 0.35 画素以内。実際の動画（mpeg4）60 フレームで誤差 1 画素以内 |
+| 互換性 | ✅ 形式 17 以前のファイルは変換なしで開ける。描画の処理は変更なし（追跡はボタンを押した時だけ） |
+| AddressSanitizer / UBSan | ✅ モデルの全テスト、追跡・Phase 3 のエンジンと UI のテストで検出なし |
+| ThreadSanitizer | ✅ 追跡の計算で検出なし。UI テストでは FFmpeg の内部スレッドと Qt のイベント経由の受け渡し（どちらも計測されないライブラリ内）の既知の報告のみで、追跡のデータ（ミューテックスで保護）には出ていない |
+| 表示確認 | ✅ 追跡の画面（軌跡・パターン・探索範囲） |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+
+**制限・未実装**：追跡は位置のみ（回転・拡大率・遠近は未対応）。Phase 4 の残り 6 項目はユーザーの判断で見送り（動作を軽く保つため）
+
 
 ### 2026-12-20 追加開発 Phase 3（モーショングラフィックス）完了（0.33.0、Windows 実機での確認を除く）
 | 項目 | 結果 |

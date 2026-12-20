@@ -473,6 +473,13 @@ void shiftKeyframes(Clip& clip, std::int64_t delta)
             a.shift(delta);
         }
     }
+    for (MotionTrack& t : clip.motionTracks) { // tracked points stay with the content too
+        std::map<std::int64_t, TrackPoint> moved;
+        for (const auto& [f, p] : t.points) {
+            moved[f + delta] = p;
+        }
+        t.points = std::move(moved);
+    }
 }
 
 namespace {

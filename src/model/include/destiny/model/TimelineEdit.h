@@ -88,6 +88,12 @@ EditResult setParent(Timeline& tl, const ClipId& id, std::optional<ClipId> paren
 EditResult setPathFollow(Timeline& tl, const ClipId& id, const PathFollow& follow);
 /// エクスプレッション of an animatable value; empty code removes it.
 EditResult setExpression(Timeline& tl, const ClipId& id, const std::string& path, const std::string& code);
+/// Adds or replaces (same id) a tracked feature of a video object. Points
+/// must lie within the clip and have finite values, sizes 4..1000.
+EditResult setMotionTrack(Timeline& tl, const ClipId& clip, const MotionTrack& track);
+EditResult removeMotionTrack(Timeline& tl, const ClipId& clip, const Uuid& track);
+/// The checks of setMotionTrack (used when validating loaded files); empty when fine.
+[[nodiscard]] std::string checkMotionTrackForLoad(const Clip& clip, const MotionTrack& track);
 /// A Null object (ヌルオブジェクト) of `duration` frames: a placement that is never drawn.
 [[nodiscard]] Clip makeNullClip(std::int64_t duration);
 /// Visual objects: excluded from (or included in) camera control.

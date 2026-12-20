@@ -66,6 +66,9 @@ add_library(destiny_ui STATIC
     properties/PropertiesPanel.cpp properties/PropertiesPanel.h
     properties/CameraProperties.cpp properties/CameraProperties.h
     properties/LinkProperties.cpp properties/LinkProperties.h
+    tracking/MotionTrackingDialog.cpp tracking/MotionTrackingDialog.h
+    tracking/MotionTrackingJob.cpp tracking/MotionTrackingJob.h
+    tracking/TrackView.cpp tracking/TrackView.h
     properties/PropertyWidgets.cpp properties/PropertyWidgets.h
     keyframes/BezierDialog.cpp keyframes/BezierDialog.h
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h

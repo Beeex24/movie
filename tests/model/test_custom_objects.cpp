@@ -158,7 +158,7 @@ TEST_CASE("custom objects: saving and loading", "[custom][serializer]")
     REQUIRE(edit::setGeneratorText(tl, id, "label", "x,y"));
     REQUIRE(edit::setKeyframe(tl, id, param::effect(tl.findClip(id)->generator->id, "amount"), {3, 7.0}));
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 17") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 18") != std::string::npos);
     CHECK(json.find("\"kind\": \"custom\"") != std::string::npos);
     CHECK(json.find("\"generator\"") != std::string::npos);
     const LoadResult r = parseProject(json, {});

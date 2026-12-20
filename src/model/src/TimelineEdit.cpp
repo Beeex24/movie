@@ -613,6 +613,72 @@ EditResult setExpression(Timeline& tl, const ClipId& id, const std::string& path
     return EditResult::success();
 }
 
+namespace {
+
+std::string checkMotionTrack(const Clip& /*c*/, const MotionTrack& t)
+{
+    if (t.id.isNull()) {
+        return "トラックの ID が空です";
+    }
+    if (t.patternSize < 4 || t.patternSize > 1000 || t.searchSize < 4 || t.searchSize > 2000) {
+        return "パターン・探索範囲の大きさが範囲外です";
+    }
+    for (const auto& [f, p] : t.points) {
+        // Frames outside the clip are kept (trimming back reveals them).
+        if (std::abs(f) > 1'000'000'000 || !std::isfinite(p.x) || !std::isfinite(p.y) || !(p.confidence >= 0.0) ||
+            p.confidence > 1.0 || std::abs(p.x) > 1e6 || std::abs(p.y) > 1e6) {
+            return "追跡の点が不正です";
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+std::string checkMotionTrackForLoad(const Clip& c, const MotionTrack& t)
+{
+    return checkMotionTrack(c, t);
+}
+
+EditResult setMotionTrack(Timeline& tl, const ClipId& clip, const MotionTrack& track)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, clip, &c); !r) {
+        return r;
+    }
+    if (c->kind != ClipKind::Video) {
+        return EditResult::failure("モーショントラッキングは動画のオブジェクトだけです");
+    }
+    if (auto err = checkMotionTrack(*c, track); !err.empty()) {
+        return EditResult::failure(err);
+    }
+    for (MotionTrack& t : c->motionTracks) {
+        if (t.id == track.id) {
+            t = track;
+            return EditResult::success();
+        }
+    }
+    if (c->motionTracks.size() >= 64) {
+        return EditResult::failure("トラックは 1 つのオブジェクトに 64 個までです");
+    }
+    c->motionTracks.push_back(track);
+    return EditResult::success();
+}
+
+EditResult removeMotionTrack(Timeline& tl, const ClipId& clip, const Uuid& track)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, clip, &c); !r) {
+        return r;
+    }
+    const auto before = c->motionTracks.size();
+    std::erase_if(c->motionTracks, [&](const MotionTrack& t) { return t.id == track; });
+    if (before == c->motionTracks.size()) {
+        return EditResult::failure("トラックが見つかりません");
+    }
+    return EditResult::success();
+}
+
 Clip makeNullClip(std::int64_t duration)
 {
     Clip c;
@@ -998,6 +1064,11 @@ EditResult validateTimeline(const Timeline& tl)
             }
             if (!keysOk) {
                 return EditResult::failure("キーフレームの並びか値が不正です");
+            }
+            for (const MotionTrack& mt : c.motionTracks) {
+                if (auto err = edit::checkMotionTrackForLoad(c, mt); !err.empty()) {
+                    return EditResult::failure(err);
+                }
             }
             if (c.parent && *c.parent == c.id) {
                 return EditResult::failure("自分自身が親に設定されています");

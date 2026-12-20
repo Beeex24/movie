@@ -285,7 +285,7 @@ TEST_CASE("motion: round trip through the project file, older files still load",
     REQUIRE(edit::setMotion(tl, id, param::kX, m));
 
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 17") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 18") != std::string::npos);
     CHECK(json.find("\"mode\": \"random\"") != std::string::npos);
     const LoadResult r = parseProject(json, {});
     INFO(r.error);
@@ -301,7 +301,7 @@ TEST_CASE("motion: round trip through the project file, older files still load",
 
     // A format 11 file: animations as plain arrays of keys.
     std::string old = json;
-    old.replace(old.find("\"formatVersion\": 17"), 19, "\"formatVersion\": 11");
+    old.replace(old.find("\"formatVersion\": 18"), 19, "\"formatVersion\": 11");
     const LoadResult o = parseProject(old, {});
     INFO(o.error);
     REQUIRE(o.data);

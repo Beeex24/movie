@@ -59,6 +59,12 @@ set(INDEX_GEQ "geq=lum='if(lt(X,64),24+13*mod(N,16),24+13*floor(N/16))':cb=128:c
 gen(frames_30.mp4
     -f lavfi -i "nullsrc=s=128x64:r=30:d=4,format=yuv420p,${INDEX_GEQ}"
     -c:v mpeg4 -q:v 2 -g 12 -bf 2)
+# Motion tracking: a 40x40 checkered square moving 2 px right and 1 px down
+# per frame (top-left at 60+2N, 50+N) over a softly textured background.
+set(TRACK_GEQ "geq=lum='if(between(X,60+2*N,99+2*N)*between(Y,50+N,89+N),40+170*mod(floor((X-60-2*N)/8)+floor((Y-50-N)/8),2),120+12*sin(X/7)*cos(Y/9))':cb=128:cr=128")
+gen(tracking.mp4
+    -f lavfi -i "nullsrc=s=320x240:r=30:d=2,format=yuv420p,${TRACK_GEQ}"
+    -c:v mpeg4 -q:v 2 -g 15)
 gen(frames_2997.mp4
     -f lavfi -i "nullsrc=s=128x64:r=30000/1001:d=4,format=yuv420p,${INDEX_GEQ}"
     -c:v mpeg4 -q:v 2 -g 15 -bf 2)

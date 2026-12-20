@@ -178,7 +178,7 @@ TEST_CASE("phase 3: saving and loading, older files", "[phase3-model][serializer
     REQUIRE(edit::setPathFollow(tl, other, f));
     REQUIRE(edit::setExpression(tl, text, param::kY, "value + wiggle(2, 10)"));
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 17") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 18") != std::string::npos);
     CHECK(json.find("\"kind\": \"null\"") != std::string::npos);
     CHECK(json.find("\"parent\"") != std::string::npos);
     CHECK(json.find("\"pathFollow\"") != std::string::npos);
@@ -195,7 +195,7 @@ TEST_CASE("phase 3: saving and loading, older files", "[phase3-model][serializer
     std::string v16 = serializeProject(old, {});
     CHECK(v16.find("\"parent\"") == std::string::npos);
     CHECK(v16.find("\"expressions\"") == std::string::npos);
-    v16.replace(v16.find("\"formatVersion\": 17"), 19, "\"formatVersion\": 16");
+    v16.replace(v16.find("\"formatVersion\": 18"), 19, "\"formatVersion\": 16");
     const LoadResult o = parseProject(v16, {});
     INFO(o.error);
     REQUIRE(o.data);

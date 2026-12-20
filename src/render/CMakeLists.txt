@@ -42,6 +42,7 @@ add_library(destiny_render STATIC
     src/effects/Keying.cpp
     src/Expression.cpp
     src/Placement.cpp
+    src/MotionTracker.cpp
     src/ShapeGeometry.cpp
     src/effects/WarpCommon.cpp
     src/effects/WarpEffects.cpp
