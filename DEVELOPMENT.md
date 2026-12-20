@@ -98,7 +98,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、Phase 1・2・エフェクトの UI テストで検出なし |
 | ThreadSanitizer | ✅ Phase 2 の描画テストで検出なし（網の変形・ノイズの並列処理） |
 | 表示確認 | ✅ 8 機能 15 例の見本（処理時間つき） |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：メッシュワープの格子は 4×4 固定。レンズフレアは画像の範囲の中だけ。次は Phase 3（Null オブジェクト・親子関係・パスアニメーション・リピーター・パスのトリミング・シェイプレイヤー・エクスプレッション）
 
