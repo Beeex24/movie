@@ -1,5 +1,7 @@
 #include "ParamEditors.h"
 
+#include "CurveWidget.h"
+
 #include "keyframes/KeyframeButton.h"
 #include "keyframes/MotionButton.h"
 #include "media/Paths.h"
@@ -8,6 +10,9 @@
 #include "destiny/model/Animate.h"
 
 #include <QCheckBox>
+#include <QFileDialog>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -288,6 +293,96 @@ private:
     QLineEdit* m_edit = nullptr;
 };
 
+/// Text parameter holding a file path: line edit + 参照….
+class FileEditor final : public ParamEditor {
+public:
+    FileEditor(const EffectParamInfo& p, const QString& name, const ParamEditHooks& hooks, bool editable,
+               QWidget* parent)
+        : ParamEditor(parent), m_key(p.key)
+    {
+        m_edit = new QLineEdit(this);
+        m_edit->setObjectName(name);
+        m_edit->setEnabled(editable);
+        m_edit->setPlaceholderText(QObject::tr("ファイルを選んでください"));
+        auto* browse = new QPushButton(QObject::tr("参照…"), this);
+        browse->setObjectName(name + QStringLiteral(".browse"));
+        browse->setEnabled(editable);
+        QHBoxLayout* line = row(this);
+        line->addWidget(m_edit, 1);
+        line->addWidget(browse);
+        auto setText = hooks.setText;
+        const std::string key = p.key;
+        QLineEdit* edit = m_edit;
+        auto commit = [setText, key, this](const QString& text) {
+            const QByteArray utf8 = text.toUtf8();
+            std::string value(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+            if (value != m_shown) {
+                setText(key, value);
+            }
+        };
+        connect(m_edit, &QLineEdit::editingFinished, this, [commit, edit] { commit(edit->text()); });
+        const QString filter = fromUtf8(p.fileFilter);
+        connect(browse, &QPushButton::clicked, this, [this, commit, filter] {
+            const QString file = QFileDialog::getOpenFileName(this, QObject::tr("ファイルを選ぶ"), m_edit->text(),
+                                                              filter + QStringLiteral(";;") + QObject::tr("すべてのファイル (*)"));
+            if (!file.isEmpty()) {
+                m_edit->setText(file);
+                commit(file);
+            }
+        });
+    }
+    void showValues(const Effect& e) override
+    {
+        m_shown = e.textValue(m_key);
+        if (!m_edit->hasFocus() && m_edit->text() != fromUtf8(m_shown)) {
+            m_edit->setText(fromUtf8(m_shown));
+        }
+    }
+
+private:
+    std::string m_key;
+    std::string m_shown;
+    QLineEdit* m_edit = nullptr;
+};
+
+/// Text parameter holding a tone curve.
+class CurveEditor final : public ParamEditor {
+public:
+    CurveEditor(const EffectParamInfo& p, const QString& name, const ParamEditHooks& hooks, bool editable,
+                QWidget* parent)
+        : ParamEditor(parent), m_key(p.key)
+    {
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(0, 0, 0, 0);
+        m_curve = new CurveWidget(this);
+        m_curve->setObjectName(name);
+        m_curve->setEnabled(editable);
+        const QColor colors[] = {QColor(0xE8, 0xE8, 0xE8), QColor(0xFF, 0x60, 0x60), QColor(0x60, 0xE0, 0x70),
+                                 QColor(0x60, 0x9C, 0xFF)};
+        m_curve->setCurveColor(p.key == "red" ? colors[1] : p.key == "green" ? colors[2] : p.key == "blue" ? colors[3] : colors[0]);
+        v->addWidget(m_curve);
+        auto* reset = new QPushButton(QObject::tr("直線に戻す"), this);
+        reset->setObjectName(name + QStringLiteral(".reset"));
+        reset->setEnabled(editable);
+        v->addWidget(reset, 0, Qt::AlignRight);
+        auto setText = hooks.setText;
+        const std::string key = p.key;
+        QObject::connect(m_curve, &CurveWidget::edited, this,
+                         [setText, key](const std::vector<std::pair<double, double>>& pts) {
+                             setText(key, model::formatCurvePoints(pts));
+                         });
+        QObject::connect(reset, &QPushButton::clicked, this, [setText, key] { setText(key, model::kIdentityCurve); });
+    }
+    void showValues(const Effect& e) override
+    {
+        m_curve->setPoints(model::parseCurvePoints(e.textValue(m_key, model::kIdentityCurve)));
+    }
+
+private:
+    std::string m_key;
+    CurveWidget* m_curve = nullptr;
+};
+
 } // namespace
 
 ParamEditor* createParamEditor(AppSession& session, const EffectParamInfo& p, const ClipId& clip,
@@ -304,7 +399,15 @@ ParamEditor* createParamEditor(AppSession& session, const EffectParamInfo& p, co
     case EffectParamType::Bool: editor = new BoolEditor(p, name, hooks, editable, parent); break;
     case EffectParamType::Choice: editor = new ChoiceEditor(p, name, hooks, editable, parent); break;
     case EffectParamType::Color: editor = new ColorEditor(p, name, hooks, editable, parent); break;
-    case EffectParamType::Text: editor = new TextEditor(p, name, hooks, editable, parent); break;
+    case EffectParamType::Text:
+        if (p.ui == model::ParamUi::Curve) {
+            editor = new CurveEditor(p, name, hooks, editable, parent);
+        } else if (p.ui == model::ParamUi::File) {
+            editor = new FileEditor(p, name, hooks, editable, parent);
+        } else {
+            editor = new TextEditor(p, name, hooks, editable, parent);
+        }
+        break;
     }
     if (editor && !p.description.empty()) {
         editor->setToolTip(fromUtf8(p.description));

@@ -51,7 +51,18 @@ enum class EffectParamType { Number, Integer, Bool, Choice, Color, Point, Text }
 enum class ParamUi {
     Slider,  ///< slider + numeric box (default for Number / Integer)
     SpinBox, ///< numeric box only (wide ranges such as positions)
+    /// Text parameters only:
+    Curve,   ///< a tone curve: "x,y x,y ..." with 0..255 points (curve editor)
+    File,    ///< a file path (line edit + 参照…), EffectParamInfo::fileFilter
 };
+
+/// Points of a Curve text parameter: "x,y x,y ..." (0..255), sorted by x,
+/// duplicates and invalid pairs dropped. Fewer than two points: the identity line.
+[[nodiscard]] std::vector<std::pair<double, double>> parseCurvePoints(std::string_view text);
+[[nodiscard]] std::string formatCurvePoints(const std::vector<std::pair<double, double>>& points);
+/// 256-entry table through the points (monotone cubic, Fritsch-Carlson), clamped to 0..255.
+[[nodiscard]] std::vector<double> curveTable(const std::vector<std::pair<double, double>>& points);
+inline constexpr const char* kIdentityCurve = "0,0 255,255";
 
 /// Everything the UI and the engine need to know about one parameter. The
 /// settings UI is generated from these, so adding an effect never needs
@@ -77,6 +88,7 @@ struct EffectParamInfo {
     std::vector<std::string> choices; ///< Choice: labels (value = index)
     double defaultY = 0.0;            ///< Point: default y
     std::string defaultText;          ///< Text
+    std::string fileFilter;           ///< Text with ui File: dialog filter, e.g. "LUT (*.cube)"
     /// Point: shown as a draggable handle on the preview (e.g. a blur centre).
     /// The value is in object pixels (multiplied by the object's scale like
     /// other pixel values), relative to `handleOrigin`.
@@ -145,6 +157,14 @@ inline constexpr const char* kCrop = "destiny.crop";
 inline constexpr const char* kScale = "destiny.scale";
 inline constexpr const char* kRotate = "destiny.rotate";
 inline constexpr const char* kFlip = "destiny.flip"; ///< 反転 (0.30.0)
+// Additional phase 1 (0.31.0)
+inline constexpr const char* kChromaKey = "destiny.chromakey";
+inline constexpr const char* kLumaKey = "destiny.lumakey";
+inline constexpr const char* kMask = "destiny.mask";
+inline constexpr const char* kDisplacement = "destiny.displacement";
+inline constexpr const char* kToneCurve = "destiny.tonecurve";
+inline constexpr const char* kLevels = "destiny.levels";
+inline constexpr const char* kLut = "destiny.lut";
 inline constexpr const char* kFade = "destiny.fade";
 inline constexpr const char* kVolume = "destiny.volume";
 // Effect phase 2 (colour)

@@ -221,9 +221,9 @@ TEST_CASE("loading repairs effect parameters and accepts v3 files", "[effects][s
     CHECK(e.value("hue", -1) == 0.0);
 
     // A version 3 file has no "effects" at all.
-    const auto fv = json.find("\"formatVersion\": 15");
+    const auto fv = json.find("\"formatVersion\": 16");
     REQUIRE(fv != std::string::npos);
-    json.replace(fv, std::string("\"formatVersion\": 15").size(), "\"formatVersion\": 3");
+    json.replace(fv, std::string("\"formatVersion\": 16").size(), "\"formatVersion\": 3");
     const auto ef = json.find("\"effects\"");
     json.replace(ef, std::string("\"effects\"").size(), "\"unused\"");
     r = parseProject(json, {});

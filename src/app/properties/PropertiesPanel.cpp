@@ -307,6 +307,15 @@ void PropertiesPanel::buildTransform(QWidget* host)
     }
     m_blendMode->setToolTip(tr("下のレイヤーとの合成のしかた。拡張描画（3D）で通常以外にすると、"
                                "前後の 3D オブジェクトとの奥行きの重なりは計算せず、レイヤーの順に重ねます"));
+    m_trackMatte = named(new QComboBox(m_transform), "prop.trackMatte");
+    m_trackMatte->addItem(tr("なし"), static_cast<int>(TrackMatte::None));
+    m_trackMatte->addItem(tr("アルファマット"), static_cast<int>(TrackMatte::Alpha));
+    m_trackMatte->addItem(tr("アルファ反転マット"), static_cast<int>(TrackMatte::AlphaInverted));
+    m_trackMatte->addItem(tr("ルミナンスマット"), static_cast<int>(TrackMatte::Luma));
+    m_trackMatte->addItem(tr("ルミナンス反転マット"), static_cast<int>(TrackMatte::LumaInverted));
+    m_trackMatte->setToolTip(tr("すぐ上の映像トラックのオブジェクトを型（マット）にして、その形（アルファ）や明るさ（ルミナンス）の"
+                                "部分だけを表示します。反転はその逆。マットにしたオブジェクトは表示しません"));
+    m_matteKeep = named(new QCheckBox(tr("マットのオブジェクトも表示"), m_transform), "prop.matteKeep");
     m_z = named(makeSpin(m_transform, -100000, 100000, 1, 10, tr(" px")), "prop.z");
     m_z->setToolTip(tr("奥行き。プラスで奥へ、マイナスで手前へ（-1024 px で視点の位置）"));
     m_scaleZ = named(makeSpin(m_transform, 0.1, 10000, 1, 1, QStringLiteral(" %")), "prop.scaleZ");
@@ -340,6 +349,8 @@ void PropertiesPanel::buildTransform(QWidget* host)
     };
     form->addRow(tr("描画方式"), m_renderMode);
     form->addRow(tr("合成モード"), m_blendMode);
+    form->addRow(tr("トラックマット"), m_trackMatte);
+    form->addRow(QString(), m_matteKeep);
     form->addRow(tr("X"), withKey(m_x, key(param::kX)));
     form->addRow(tr("Y"), withKey(m_y, key(param::kY)));
     form->addRow(tr("Z"), extended(withKey(m_z, key(param::kZ))));
@@ -374,6 +385,22 @@ void PropertiesPanel::buildTransform(QWidget* host)
         reload();
     });
 
+    auto commitMatte = [this] {
+        const Clip* c = clip();
+        if (!c) {
+            return;
+        }
+        const auto matte = static_cast<TrackMatte>(m_trackMatte->currentData().toInt());
+        const bool keep = m_matteKeep->isChecked();
+        if (matte == c->trackMatte && keep == c->matteKeepSource) {
+            return;
+        }
+        const Uuid id = c->id;
+        m_session.editTimeline(tr("トラックマットの変更"),
+                               [&](Timeline& tl) { return edit::setTrackMatte(tl, id, matte, keep); });
+    };
+    connect(m_trackMatte, &QComboBox::currentIndexChanged, this, commitMatte);
+    connect(m_matteKeep, &QCheckBox::toggled, this, commitMatte);
     connect(m_blendMode, &QComboBox::currentIndexChanged, this, [this](int) {
         const Clip* c = clip();
         if (!c) {
@@ -774,6 +801,12 @@ void PropertiesPanel::reload()
         {
             const QSignalBlocker b(m_blendMode);
             m_blendMode->setCurrentIndex(m_blendMode->findData(static_cast<int>(c->blendMode)));
+        }
+        {
+            const QSignalBlocker b1(m_trackMatte), b2(m_matteKeep);
+            m_trackMatte->setCurrentIndex(m_trackMatte->findData(static_cast<int>(c->trackMatte)));
+            m_matteKeep->setChecked(c->matteKeepSource);
+            m_matteKeep->setEnabled(c->trackMatte != TrackMatte::None);
         }
         if (auto* form = qobject_cast<QFormLayout*>(m_transform->layout())) {
             for (QWidget* w : m_extendedRows) {

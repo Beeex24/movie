@@ -77,6 +77,8 @@ EditResult setTransform(Timeline& tl, const ClipId& id, const Transform& transfo
 EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode);
 /// 合成モード of a visual object.
 EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode);
+/// トラックマット of a visual object (`keepSource`: the matte object stays visible).
+EditResult setTrackMatte(Timeline& tl, const ClipId& id, TrackMatte matte, bool keepSource);
 /// Visual objects: excluded from (or included in) camera control.
 EditResult setCameraExcluded(Timeline& tl, const ClipId& id, bool excluded);
 /// Camera control objects only. Values must pass checkCamera.

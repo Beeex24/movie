@@ -517,6 +517,20 @@ EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode)
     return EditResult::success();
 }
 
+EditResult setTrackMatte(Timeline& tl, const ClipId& id, TrackMatte matte, bool keepSource)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトにはトラックマットの設定がありません");
+    }
+    c->trackMatte = matte;
+    c->matteKeepSource = keepSource;
+    return EditResult::success();
+}
+
 EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode)
 {
     Clip* c = nullptr;

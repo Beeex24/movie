@@ -362,7 +362,7 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
     auto plainExtended = [&](const render::Layer& layer) {
         // Layers with a 合成モード are combined with what is below them one by
         // one, so they are not part of a depth-sorted group.
-        return layer.space && layer.blendMode == model::BlendMode::Normal &&
+        return layer.space && layer.blendMode == model::BlendMode::Normal && layer.matte == model::TrackMatte::None &&
                !(layer.transition && render::findTransitionProcessor(layer.transition->type));
     };
 
@@ -386,14 +386,27 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         }
         const render::TransitionProcessor* transition =
             layer.transition ? render::findTransitionProcessor(layer.transition->type) : nullptr;
-        if (!transition && layer.blendMode == model::BlendMode::Normal) {
+        const bool matted = layer.matte != model::TrackMatte::None;
+        // トラックマット: the matte object on its own transparent picture.
+        auto matte = [&](RgbaImage& picture) {
+            if (!matted) {
+                return;
+            }
+            RgbaImage source(cw, ch, 0, 0, 0, 0);
+            for (const render::Layer& m : layer.matteSource) {
+                draw(source, m, nullptr);
+            }
+            render::applyTrackMatte(picture, source, layer.matte);
+        };
+        if (!transition && layer.blendMode == model::BlendMode::Normal && !matted) {
             draw(canvas, layer, boxes);
             continue;
         }
         if (!transition) {
-            // 合成モード: the object on its own transparent picture, then combined.
+            // 合成モード / トラックマット: the object on its own transparent picture, then combined.
             RgbaImage picture(cw, ch, 0, 0, 0, 0);
             draw(picture, layer, boxes);
+            matte(picture);
             render::compositeBlended(canvas, picture, layer.blendMode);
             continue;
         }
@@ -409,6 +422,7 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         ctx.scale = plan.canvasScale;
         ctx.seed = std::hash<Uuid>{}(layer.clip);
         transition->blend(to, from, layer.transitionProgress, *layer.transition, ctx);
+        matte(to);
         render::compositeBlended(canvas, to, layer.blendMode);
     }
     return canvas;

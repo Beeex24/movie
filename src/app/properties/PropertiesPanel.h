@@ -103,6 +103,8 @@ private:
     // Extended (3D) drawing
     QComboBox* m_renderMode = nullptr;
     QComboBox* m_blendMode = nullptr; ///< 合成モード
+    QComboBox* m_trackMatte = nullptr; ///< トラックマット
+    QCheckBox* m_matteKeep = nullptr;
     QDoubleSpinBox* m_z = nullptr;
     QDoubleSpinBox* m_scaleZ = nullptr;
     QDoubleSpinBox* m_rotationX = nullptr;

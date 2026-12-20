@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 
 namespace destiny::model {
 
@@ -94,6 +96,110 @@ std::string Effect::textValue(const std::string& key, const std::string& fallbac
 {
     const auto it = text.find(key);
     return it == text.end() ? fallback : it->second;
+}
+
+std::vector<std::pair<double, double>> parseCurvePoints(std::string_view text)
+{
+    std::vector<std::pair<double, double>> pts;
+    std::string token;
+    auto flush = [&] {
+        const auto comma = token.find(',');
+        if (comma != std::string::npos) {
+            char* end = nullptr;
+            const std::string xs = token.substr(0, comma), ys = token.substr(comma + 1);
+            const double x = std::strtod(xs.c_str(), &end);
+            const bool okx = end && *end == '\0' && !xs.empty();
+            const double y = std::strtod(ys.c_str(), &end);
+            const bool oky = end && *end == '\0' && !ys.empty();
+            if (okx && oky && std::isfinite(x) && std::isfinite(y)) {
+                pts.emplace_back(std::clamp(x, 0.0, 255.0), std::clamp(y, 0.0, 255.0));
+            }
+        }
+        token.clear();
+    };
+    for (char ch : text) {
+        if (ch == ' ' || ch == ';' || ch == '\n' || ch == '\t') {
+            flush();
+        } else {
+            token += ch;
+        }
+    }
+    flush();
+    std::sort(pts.begin(), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end(), [](const auto& a, const auto& b) { return std::abs(a.first - b.first) < 1e-9; }),
+              pts.end());
+    if (pts.size() < 2) {
+        return {{0.0, 0.0}, {255.0, 255.0}};
+    }
+    return pts;
+}
+
+std::string formatCurvePoints(const std::vector<std::pair<double, double>>& points)
+{
+    std::string out;
+    for (const auto& [x, y] : points) {
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += std::to_string(static_cast<int>(std::lround(x))) + "," + std::to_string(static_cast<int>(std::lround(y)));
+    }
+    return out;
+}
+
+std::vector<double> curveTable(const std::vector<std::pair<double, double>>& pts)
+{
+    std::vector<double> lut(256);
+    const std::size_t n = pts.size();
+    if (n < 2) {
+        for (int i = 0; i < 256; ++i) {
+            lut[static_cast<std::size_t>(i)] = i;
+        }
+        return lut;
+    }
+    // Slopes (Fritsch-Carlson: no overshoot between points).
+    std::vector<double> d(n - 1), m(n);
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        d[i] = (pts[i + 1].second - pts[i].second) / std::max(1e-9, pts[i + 1].first - pts[i].first);
+    }
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+        m[i] = d[i - 1] * d[i] <= 0 ? 0.0 : (d[i - 1] + d[i]) / 2.0;
+    }
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        if (std::abs(d[i]) < 1e-12) {
+            m[i] = m[i + 1] = 0;
+            continue;
+        }
+        const double a = m[i] / d[i], b = m[i + 1] / d[i];
+        const double s = a * a + b * b;
+        if (s > 9) {
+            const double t = 3 / std::sqrt(s);
+            m[i] = t * a * d[i];
+            m[i + 1] = t * b * d[i];
+        }
+    }
+    for (int i = 0; i < 256; ++i) {
+        const double x = i;
+        double y;
+        if (x <= pts.front().first) {
+            y = pts.front().second;
+        } else if (x >= pts.back().first) {
+            y = pts.back().second;
+        } else {
+            std::size_t k = 0;
+            while (k + 2 < n && x > pts[k + 1].first) {
+                ++k;
+            }
+            const double h = pts[k + 1].first - pts[k].first;
+            const double t = (x - pts[k].first) / h;
+            const double t2 = t * t, t3 = t2 * t;
+            y = (2 * t3 - 3 * t2 + 1) * pts[k].second + (t3 - 2 * t2 + t) * h * m[k] + (-2 * t3 + 3 * t2) * pts[k + 1].second +
+                (t3 - t2) * h * m[k + 1];
+        }
+        lut[static_cast<std::size_t>(i)] = std::clamp(y, 0.0, 255.0);
+    }
+    return lut;
 }
 
 std::vector<const EffectInfo*> effectCatalog()

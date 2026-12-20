@@ -7,7 +7,9 @@
 #include "destiny/render/EffectDefinition.h"
 #include "destiny/render/Parallel.h"
 
+#include <array>
 #include <cstddef>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -67,6 +69,15 @@ EffectDefinition defineCrop();
 EffectDefinition defineScale();
 EffectDefinition defineRotate();
 EffectDefinition defineFlip();
+EffectDefinition defineChromaKey();
+EffectDefinition defineLumaKey();
+EffectDefinition defineMask();
+EffectDefinition defineDisplacementMap();
+EffectDefinition defineToneCurve();
+EffectDefinition defineLevels();
+EffectDefinition defineLut();
+/// For tests: a .cube file's mapping of one colour (0..1), empty when invalid.
+std::optional<std::array<double, 3>> cubeLookupForTest(const std::string& cubeText, double r, double g, double b);
 EffectDefinition defineFade();
 EffectDefinition defineVolume();
 EffectDefinition defineColorTone();

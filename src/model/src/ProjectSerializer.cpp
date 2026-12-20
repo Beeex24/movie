@@ -547,6 +547,10 @@ json clipToJson(const Clip& c)
     if (c.blendMode != BlendMode::Normal) {
         j["blendMode"] = toString(c.blendMode);
     }
+    if (c.trackMatte != TrackMatte::None) {
+        j["trackMatte"] = toString(c.trackMatte);
+        j["matteKeepSource"] = c.matteKeepSource;
+    }
     if (c.generator) {
         j["generator"] = effectsToJson({*c.generator}).at(0);
     }
@@ -592,6 +596,14 @@ Clip clipFromJson(const json& j)
         } else if (mode != "standard") {
             fail("不明な描画方式です: " + mode);
         }
+    }
+    if (j.contains("trackMatte")) {
+        const auto matte = trackMatteFromString(j.at("trackMatte").get<std::string>());
+        if (!matte) {
+            fail("不明なトラックマットです: " + j.at("trackMatte").get<std::string>());
+        }
+        c.trackMatte = *matte;
+        c.matteKeepSource = j.value("matteKeepSource", false);
     }
     if (j.contains("blendMode")) {
         const auto blend = blendModeFromString(j.at("blendMode").get<std::string>());
@@ -737,6 +749,9 @@ void migrate_13_to_14(json& /*doc*/) {}
 /// v14 -> v15: clips of kind "custom" (カスタムオブジェクト) with a
 /// "generator" (an effect-like object). Nothing to convert.
 void migrate_14_to_15(json& /*doc*/) {}
+/// v15 -> v16: clips gained "trackMatte" / "matteKeepSource" (missing = none).
+/// Effects gained types (chroma key, mask, tone curve ...). Nothing to convert.
+void migrate_15_to_16(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -759,6 +774,7 @@ void migrate(json& doc)
         case 12: migrate_12_to_13(doc); break;
         case 13: migrate_13_to_14(doc); break;
         case 14: migrate_14_to_15(doc); break;
+        case 15: migrate_15_to_16(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

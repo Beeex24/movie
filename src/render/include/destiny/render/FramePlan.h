@@ -101,6 +101,12 @@ struct Layer {
     /// (object scale x canvas scale) like text.
     std::optional<model::Effect> generator;
     GeneratorFrame generatorFrame;
+    /// トラックマット: this layer shows only where `matteSource` (0 or 1
+    /// layer: the object on the video track above; none = nothing shows) is
+    /// opaque / bright (inverted: the opposite). The renderer draws both onto
+    /// transparent pictures and multiplies.
+    model::TrackMatte matte = model::TrackMatte::None;
+    std::vector<Layer> matteSource;
 
     friend bool operator==(const Layer&, const Layer&) = default;
 };
@@ -174,6 +180,10 @@ void compositePremultiplied(RgbaImage& canvas, const RgbaImage& picture);
 /// (W3C compositing): result = s·b·B(Cb, Cs) + s·(1−b)·Cs + (1−s)·b·Cb,
 /// alpha = s + b − s·b, with s / b the picture's / canvas' alpha.
 void compositeBlended(RgbaImage& canvas, const RgbaImage& picture, model::BlendMode mode);
+/// トラックマット: multiplies `picture` (premultiplied, canvas size) by the
+/// matte's alpha / luminance (premultiplied `matte`, same size; the
+/// luminance of transparent parts is 0), or by one minus that when inverted.
+void applyTrackMatte(RgbaImage& picture, const RgbaImage& matte, model::TrackMatte mode);
 /// B(Cb, Cs) of a mode on straight colours 0..1 (rgb in place in `base`).
 void blendColor(model::BlendMode mode, double base[3], const double source[3]);
 /// Vertical offset (canvas pixels, in the picture's own axes) of an

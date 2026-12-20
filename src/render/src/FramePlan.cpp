@@ -246,16 +246,41 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
         }
     };
 
+    // The layer of the nearest video track above (for トラックマット).
+    std::optional<std::size_t> previousVideoTrack;
+    std::optional<std::size_t> previousLayer; // index in plan.layers, when that track drew one
     for (std::size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
         const Track& track = tracks[trackIndex];
+        const bool videoTrack = track.kind == TrackKind::Video && track.visible;
+        const std::optional<std::size_t> aboveTrack = previousVideoTrack;
+        const std::optional<std::size_t> aboveLayer = previousLayer;
+        if (videoTrack) {
+            previousVideoTrack = trackIndex;
+            previousLayer.reset();
+        }
         const Clip* active = activeClip(track);
         if (!active) {
             continue;
         }
         const Clip& clip = *active;
+        // The matte object is not drawn itself (unless kept), whether or not
+        // this object draws anything now.
+        std::optional<Layer> matteLayer;
+        if (clip.trackMatte != TrackMatte::None && aboveTrack && aboveLayer) {
+            matteLayer = plan.layers[*aboveLayer];
+            if (!clip.matteKeepSource) {
+                plan.layers.erase(plan.layers.begin() + static_cast<std::ptrdiff_t>(*aboveLayer));
+            }
+        }
         Layer layer;
         if (!buildLayer(setup, clip, frame, false, layer)) {
             continue;
+        }
+        if (clip.trackMatte != TrackMatte::None) {
+            layer.matte = clip.trackMatte;
+            if (matteLayer) {
+                layer.matteSource.push_back(std::move(*matteLayer));
+            }
         }
         filmIfTarget(layer, clip, trackIndex);
         // シーンチェンジ at the start of the clip.
@@ -279,6 +304,9 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
             }
         }
         plan.layers.push_back(std::move(layer));
+        if (videoTrack) {
+            previousLayer = plan.layers.size() - 1;
+        }
     }
     return plan;
 }
@@ -444,6 +472,35 @@ void compositeTransformed(RgbaImage& canvas, const RgbaImage& layer, double cent
             dst[3] = static_cast<std::uint8_t>(std::clamp(std::lround(255.0 * s[3] + dst[3] * inv), 0L, 255L));
         }
     }
+    });
+}
+
+void applyTrackMatte(RgbaImage& picture, const RgbaImage& matte, model::TrackMatte mode)
+{
+    using model::TrackMatte;
+    if (mode == TrackMatte::None || picture.width != matte.width || picture.height != matte.height) {
+        return;
+    }
+    const bool luma = mode == TrackMatte::Luma || mode == TrackMatte::LumaInverted;
+    const bool inverted = mode == TrackMatte::AlphaInverted || mode == TrackMatte::LumaInverted;
+    parallelFor(picture.height, 16, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            std::uint8_t* d = picture.pixel(0, y);
+            const std::uint8_t* m = matte.pixel(0, y);
+            for (int x = 0; x < picture.width; ++x, d += 4, m += 4) {
+                if (d[3] == 0) {
+                    continue;
+                }
+                double f = luma ? luma709(m[0], m[1], m[2]) / 255.0 : m[3] / 255.0;
+                if (inverted) {
+                    f = 1.0 - f;
+                }
+                f = std::clamp(f, 0.0, 1.0);
+                for (int k = 0; k < 4; ++k) { // premultiplied: all channels
+                    d[k] = static_cast<std::uint8_t>(std::lround(d[k] * f));
+                }
+            }
+        }
     });
 }
 

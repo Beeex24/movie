@@ -39,6 +39,9 @@ add_library(destiny_render STATIC
     src/effects/GpuPlans.h
     src/effects/Rotate.cpp
     src/effects/Flip.cpp
+    src/effects/Keying.cpp
+    src/effects/MaskEffects.cpp
+    src/effects/ToneEffects.cpp
     src/effects/Scale.cpp
     src/effects/Sharpen.cpp
     src/effects/Transitions.cpp

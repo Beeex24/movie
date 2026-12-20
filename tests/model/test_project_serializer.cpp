@@ -161,13 +161,13 @@ TEST_CASE("invalid and incompatible files are rejected with a message", "[serial
     REQUIRE(parseProject(good, {}).data);
 
     std::string newer = good;
-    newer.replace(newer.find("\"formatVersion\": 15"), 19, "\"formatVersion\": 99");
+    newer.replace(newer.find("\"formatVersion\": 16"), 19, "\"formatVersion\": 99");
     const LoadResult r = parseProject(newer, {});
     CHECK_FALSE(r.data);
     CHECK(r.error.find("新しいバージョン") != std::string::npos);
 
     std::string older = good;
-    older.replace(older.find("\"formatVersion\": 15"), 19, "\"formatVersion\": 0");
+    older.replace(older.find("\"formatVersion\": 16"), 19, "\"formatVersion\": 0");
     CHECK_FALSE(parseProject(older, {}).data);
 
     // Overlapping clips (hand-edited file) are refused instead of loaded broken.
@@ -280,7 +280,7 @@ TEST_CASE("track volume round trips and v2 files get the default", "[serializer]
 
     // A v2 document without track volumes.
     std::string v2 = serializeProject(p, {});
-    v2.replace(v2.find("\"formatVersion\": 15"), 19, "\"formatVersion\": 2");
+    v2.replace(v2.find("\"formatVersion\": 16"), 19, "\"formatVersion\": 2");
     // Keys are sorted, so "volume" is the track's last key: rename it to
     // simulate a v2 file without track volumes.
     const auto pos = v2.find("\"volume\": 0.25");

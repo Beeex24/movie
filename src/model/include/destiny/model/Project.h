@@ -57,6 +57,14 @@ enum class BlendMode {
     Difference,  ///< 差分: |b - s|
 };
 inline constexpr int kBlendModeCount = 13;
+
+/// トラックマット / アルファマット: a visual object shows only where the
+/// object on the video track just above it (in the timeline) is opaque
+/// (Alpha) or bright (Luma), or the opposite (inverted). That object, the
+/// matte, is then not drawn itself unless Clip::matteKeepSource.
+enum class TrackMatte { None, Alpha, AlphaInverted, Luma, LumaInverted };
+[[nodiscard]] const char* toString(TrackMatte m) noexcept;
+[[nodiscard]] std::optional<TrackMatte> trackMatteFromString(std::string_view s) noexcept;
 [[nodiscard]] const char* toString(BlendMode mode) noexcept;
 [[nodiscard]] std::optional<BlendMode> blendModeFromString(std::string_view s) noexcept;
 
@@ -221,6 +229,8 @@ struct Clip {
     Transform transform;          ///< visual objects
     RenderMode renderMode = RenderMode::Standard; ///< visual objects
     BlendMode blendMode = BlendMode::Normal;      ///< visual objects (合成モード)
+    TrackMatte trackMatte = TrackMatte::None;     ///< visual objects: the track above as a matte
+    bool matteKeepSource = false;                 ///< the matte object is drawn as well
     /// Extended objects: never filmed by a camera control object, even inside
     /// its target layers (drawn with the default camera instead).
     bool cameraExcluded = false;

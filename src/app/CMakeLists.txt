@@ -70,6 +70,7 @@ add_library(destiny_ui STATIC
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
     keyframes/MotionButton.cpp keyframes/MotionButton.h
     custom/CustomObjects.cpp custom/CustomObjects.h
+    effects/CurveWidget.cpp effects/CurveWidget.h
     properties/CustomObjectProperties.cpp properties/CustomObjectProperties.h
     custom/BuiltinCustomObjects.cpp
     custom/LuaCustomObjects.cpp custom/LuaCustomObjects.h

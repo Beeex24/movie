@@ -109,6 +109,29 @@ TextStyle resolvedTextStyle(const TextStyle& style)
     return s;
 }
 
+const char* toString(TrackMatte m) noexcept
+{
+    switch (m) {
+    case TrackMatte::None: return "none";
+    case TrackMatte::Alpha: return "alpha";
+    case TrackMatte::AlphaInverted: return "alphaInverted";
+    case TrackMatte::Luma: return "luma";
+    case TrackMatte::LumaInverted: return "lumaInverted";
+    }
+    return "none";
+}
+
+std::optional<TrackMatte> trackMatteFromString(std::string_view s) noexcept
+{
+    for (auto m : {TrackMatte::None, TrackMatte::Alpha, TrackMatte::AlphaInverted, TrackMatte::Luma,
+                   TrackMatte::LumaInverted}) {
+        if (s == toString(m)) {
+            return m;
+        }
+    }
+    return std::nullopt;
+}
+
 bool hasSourceLength(ClipKind kind) noexcept
 {
     return kind == ClipKind::Video || kind == ClipKind::Audio;

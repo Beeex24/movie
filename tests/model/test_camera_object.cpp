@@ -132,7 +132,7 @@ TEST_CASE("camera objects round trip through the project file", "[camera][camera
     p.mainScene().timeline.tracks[0].clips[0].enabled = false; // on/off is the clip's own switch
 
     const std::string json = serializeProject(p, {});
-    CHECK(json.find("\"formatVersion\": 15") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 16") != std::string::npos);
     CHECK(json.find("\"kind\": \"camera\"") != std::string::npos);
     const LoadResult r = parseProject(json, {});
     INFO(r.error);
