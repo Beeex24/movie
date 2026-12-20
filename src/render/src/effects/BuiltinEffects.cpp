@@ -1,5 +1,8 @@
 #include "BuiltinEffects.h"
 
+#include "destiny/model/EffectRegistry.h"
+#include "destiny/render/ShapeGeometry.h"
+
 #include <algorithm>
 #include <mutex>
 #include <stdexcept>
@@ -197,6 +200,13 @@ void registerBuiltinEffects()
             if (std::string err = registerEffect(d); !err.empty()) {
                 // A broken built-in definition is a programming error: fail loudly in tests.
                 throw std::logic_error("built-in effect: " + err);
+            }
+        }
+        // シェイプ: a generator whose outline the engine needs (パスに沿って移動);
+        // the app adds the drawing.
+        if (!model::findEffectInfo(model::effect_type::kShape)) {
+            if (std::string err = model::effectRegistry().add(shapeObjectInfo()); !err.empty()) {
+                throw std::logic_error("shape: " + err);
             }
         }
     });

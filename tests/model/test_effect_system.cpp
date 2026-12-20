@@ -164,7 +164,7 @@ TEST_CASE("registry: validation, lookup, search", "[effect-system]")
         if (i->type.rfind("destiny.", 0) == 0) {
             INFO(i->type);
             CHECK_FALSE(i->description.empty());
-            CHECK(i->category != EffectCategory::Other);
+            CHECK((i->category != EffectCategory::Other || i->target == EffectTarget::Generator));
         }
     }
     CHECK(allCategories().size() == 9);

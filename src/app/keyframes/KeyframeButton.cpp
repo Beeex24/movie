@@ -1,5 +1,7 @@
 #include "KeyframeButton.h"
 
+#include "ExpressionDialog.h"
+
 #include "AppSession.h"
 #include "BezierDialog.h"
 #include "media/Paths.h"
@@ -163,6 +165,22 @@ void KeyframeButton::populateMenu(QMenu& menu)
         m_session.timelineController().setPlayhead(std::max<std::int64_t>(0, clipStart + *next));
     });
     menu.addSeparator();
+    const bool hasExpression = c->expressions.count(path) != 0;
+    QAction* expr = menu.addAction(hasExpression ? tr("エクスプレッションを編集…") : tr("エクスプレッションを追加…"));
+    expr->setObjectName(QStringLiteral("key.expression"));
+    connect(expr, &QAction::triggered, this, [this, id, path] {
+        ExpressionDialog dialog(m_session, id, path, window());
+        dialog.exec();
+        refresh();
+    });
+    QAction* noExpr = menu.addAction(tr("エクスプレッションを削除"));
+    noExpr->setObjectName(QStringLiteral("key.removeExpression"));
+    noExpr->setEnabled(hasExpression);
+    connect(noExpr, &QAction::triggered, this, [this, id, path] {
+        m_session.editTimeline(tr("エクスプレッションの削除"),
+                               [&](Timeline& tl) { return edit::setExpression(tl, id, path, {}); });
+    });
+    menu.addSeparator();
     QAction* clear = menu.addAction(tr("アニメーションを解除（今の値で固定）"));
     clear->setObjectName(QStringLiteral("key.clear"));
     clear->setEnabled(a != nullptr);
@@ -170,6 +188,12 @@ void KeyframeButton::populateMenu(QMenu& menu)
         m_session.editTimeline(tr("アニメーションの解除"),
                                [&](Timeline& tl) { return edit::clearAnimation(tl, id, path, local); });
     });
+}
+
+bool KeyframeButton::hasExpression() const
+{
+    const Clip* c = clip();
+    return c && c->expressions.count(m_path) != 0;
 }
 
 void KeyframeButton::contextMenuEvent(QContextMenuEvent* event)
@@ -204,6 +228,15 @@ void KeyframeButton::paintEvent(QPaintEvent*)
     p.setPen(QPen(line, 1.4));
     p.setBrush(m_state == State::OnKey ? QBrush(line) : Qt::NoBrush);
     p.drawPath(diamond);
+    // エクスプレッション: a small "=" mark in the corner.
+    const Clip* cl = clip();
+    if (cl && cl->expressions.count(m_path) != 0) {
+        const QColor mark(0xE0, 0x5A, 0x4E);
+        p.setPen(QPen(mark, 1.6));
+        const double x0 = rect().right() - 6.5, x1 = rect().right() - 1.5, y = rect().bottom() - 4.5;
+        p.drawLine(QPointF(x0, y - 1.8), QPointF(x1, y - 1.8));
+        p.drawLine(QPointF(x0, y + 1.2), QPointF(x1, y + 1.2));
+    }
 }
 
 } // namespace destiny::ui

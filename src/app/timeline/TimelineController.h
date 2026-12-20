@@ -72,6 +72,8 @@ public:
     bool addCameraClip(const model::TrackId& track, std::int64_t frame);
     /// Adds a custom object (カスタムオブジェクト) of generator `type` at `frame`.
     bool addCustomClip(const model::TrackId& track, std::int64_t frame, const std::string& type);
+    /// Nullオブジェクト: a placement that is never drawn (a parent for others).
+    bool addNullClip(const model::TrackId& track, std::int64_t frame);
 
     bool addTrack(model::TrackKind kind, std::size_t index);
     bool removeTrack(const model::TrackId& id);

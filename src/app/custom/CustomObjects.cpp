@@ -44,6 +44,21 @@ std::string registerGenerator(model::EffectInfo info, GeneratorFunction draw)
     return {};
 }
 
+std::string registerGeneratorDrawing(const std::string& type, GeneratorFunction draw)
+{
+    const model::EffectInfo* info = model::findEffectInfo(type);
+    if (!info || info->target != model::EffectTarget::Generator) {
+        return "生成の種類が登録されていません: " + type;
+    }
+    GeneratorTable& t = table();
+    const std::unique_lock lock(t.mutex);
+    if (t.functions.count(type) == 0) {
+        t.order.push_back(type);
+    }
+    t.functions[type] = std::make_unique<GeneratorFunction>(std::move(draw));
+    return {};
+}
+
 const GeneratorFunction* findGenerator(std::string_view type)
 {
     GeneratorTable& t = table();

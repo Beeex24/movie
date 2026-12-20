@@ -432,6 +432,16 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         matte(to);
         render::compositeBlended(canvas, to, layer.blendMode);
     }
+    // Null objects: nothing to draw, a box to show and pick (on top).
+    if (boxes) {
+        constexpr double kNullSize = 100.0; // project pixels at scale 1
+        for (const render::NullMarker& n : plan.nulls) {
+            LayerBox b{n.clip, n.centerX, n.centerY, kNullSize * n.scaleX, kNullSize * n.scaleY, n.rotation,
+                       n.centerX, n.centerY};
+            b.null = true;
+            boxes->push_back(std::move(b));
+        }
+    }
     return canvas;
 }
 

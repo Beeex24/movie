@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace destiny::ui {
 
@@ -48,12 +49,29 @@ void paintPreview(QPainter& p, const QSize& area, const QImage& image, const QSi
         p.setPen(QColor(235, 235, 235));
         p.drawText(box, Qt::AlignCenter, text);
     }
-    if (overlay.outlines.empty() && overlay.lines.empty() && overlay.motionLines.empty()) {
+    if (overlay.outlines.empty() && overlay.lines.empty() && overlay.motionLines.empty() &&
+        overlay.nullMarkers.empty()) {
         return;
     }
     const QTransform map = canvasToWidget(area, source);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setClipRect(target.adjusted(-12, -40, 12, 12));
+    // Null objects: a dashed square with a cross.
+    for (const QPolygonF& box : overlay.nullMarkers) {
+        const QPolygonF w = map.map(box);
+        if (w.size() != 4) {
+            continue;
+        }
+        const QPointF centre = (w[0] + w[2]) / 2.0;
+        p.setBrush(Qt::NoBrush);
+        for (const auto& [color, width, style] :
+             {std::tuple{QColor(0, 0, 0, 150), 3.0, Qt::SolidLine}, std::tuple{QColor(0xE0, 0x5A, 0x4E), 1.4, Qt::DashLine}}) {
+            p.setPen(QPen(color, width, style));
+            p.drawPolygon(w);
+            p.drawLine(centre + (w[1] - w[0]) * 0.2, centre - (w[1] - w[0]) * 0.2);
+            p.drawLine(centre + (w[3] - w[0]) * 0.2, centre - (w[3] - w[0]) * 0.2);
+        }
+    }
     // Motion path: under everything else; dots per frame show the speed,
     // diamonds are the keyframes (drag them to move the point).
     const QColor pathColor(0xF2, 0xC1, 0x4E);

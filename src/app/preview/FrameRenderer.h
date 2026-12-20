@@ -49,6 +49,7 @@ struct LayerBox {
     /// The image each effect received (for handles on it), offsets in the
     /// picture's own axes from the anchor.
     std::vector<render::EffectStage> effectStages{};
+    bool null = false; ///< a Null object's marker (nothing is drawn)
 };
 using LayerBoxes = std::vector<LayerBox>;
 

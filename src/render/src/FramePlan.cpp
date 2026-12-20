@@ -3,6 +3,7 @@
 #include "destiny/model/CameraTargets.h"
 #include "destiny/render/EffectDefinition.h"
 #include "destiny/render/Parallel.h"
+#include "destiny/render/Placement.h"
 
 #include "destiny/core/MulDiv.h"
 #include "destiny/model/Animate.h"
@@ -59,6 +60,8 @@ struct PlanSetup {
     int canvasHeight;
     double canvasScale;
     int maxSide;
+    const Timeline& timeline;
+    double fps;
 };
 
 /// The layer of `clip` at `frame`; false when there is nothing to draw.
@@ -74,7 +77,8 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
     const FrameRate& rate = st.frameRate;
     const MediaLibrary& lib = s.project.assets();
     const double canvasScale = s.canvasScale;
-    const Transform t = transformAt(clip, static_cast<double>(frame - clip.start));
+    // Keyframes, expressions, parent / path (Placement.h).
+    const Transform t = worldTransformAt(s.timeline, clip, frame, s.fps);
     layer.clip = clip.id;
     layer.asset = clip.asset;
     layer.centerX = s.canvasWidth / 2.0 + t.x * canvasScale;
@@ -91,7 +95,8 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
     }
     for (const auto& e : clip.effects) {
         if (e.enabled) {
-            layer.effects.push_back(effectAt(e, static_cast<double>(frame - clip.start)));
+            const auto local = static_cast<double>(frame - clip.start);
+            layer.effects.push_back(expressedEffect(clip, effectAt(e, local), local, s.fps));
         }
     }
     const double fps = rate.rational().toDouble();
@@ -123,7 +128,8 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
         layer.kind = LayerKind::Generated;
         const std::int64_t local = std::clamp<std::int64_t>(frame - clip.start, 0, clip.duration - 1);
         if (clip.generator) {
-            layer.generator = effectAt(*clip.generator, static_cast<double>(local));
+            layer.generator =
+                expressedEffect(clip, effectAt(*clip.generator, static_cast<double>(local)), static_cast<double>(local), s.fps);
         }
         GeneratorFrame& g = layer.generatorFrame;
         g.localFrame = local;
@@ -145,9 +151,9 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
             // Earlier positions: "length" frames back (the generator's value), at most 600.
             const auto back = static_cast<std::int64_t>(
                 std::clamp(layer.generator->value("length", 30.0), 1.0, 600.0));
-            const Transform now = transformAt(clip, static_cast<double>(local));
+            const Transform now = worldTransformAt(s.timeline, clip, clip.start + local, s.fps);
             for (std::int64_t f = std::max<std::int64_t>(0, local - back); f <= local; ++f) {
-                const Transform p = transformAt(clip, static_cast<double>(f));
+                const Transform p = worldTransformAt(s.timeline, clip, clip.start + f, s.fps);
                 g.trail.push_back({p.x - now.x, p.y - now.y, p.z - now.z});
             }
         }
@@ -202,7 +208,8 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
     plan.canvasScale = canvasScale;
     // Upper bound for decoded layer sizes (extreme zoom must not exhaust memory).
     const int maxSide = std::max(16384, 4 * std::max(canvasWidth, canvasHeight));
-    const PlanSetup setup{project, canvasWidth, canvasHeight, canvasScale, maxSide};
+    const double fps = st.frameRate.rational().toDouble();
+    const PlanSetup setup{project, canvasWidth, canvasHeight, canvasScale, maxSide, project.mainScene().timeline, fps};
     const auto& tracks = project.mainScene().timeline.tracks;
 
     // Clips are sorted and never overlap: at most one is active per track.
@@ -223,7 +230,7 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
         const Clip* c = timeline.findClip(*assignment.camera);
         // Animated camera: its values at this frame (the same evaluation when
         // seeking, playing and exporting).
-        camera = cameraViewFor(cameraSettingsAt(*c, static_cast<double>(frame - c->start)), canvasScale, canvasWidth,
+        camera = cameraViewFor(localCameraAt(*c, static_cast<double>(frame - c->start), fps), canvasScale, canvasWidth,
                                canvasHeight);
         plan.camera = assignment.camera;
     }
@@ -263,6 +270,13 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
             continue;
         }
         const Clip& clip = *active;
+        if (clip.kind == ClipKind::Null) {
+            // Never drawn: only where it is, for the preview to show and pick it.
+            const Transform t = worldTransformAt(timeline, clip, frame, fps);
+            plan.nulls.push_back({clip.id, canvasWidth / 2.0 + t.x * canvasScale, canvasHeight / 2.0 + t.y * canvasScale,
+                                  t.rotation, t.scaleX * canvasScale, t.scaleY * canvasScale});
+            continue;
+        }
         // The matte object is not drawn itself (unless kept), whether or not
         // this object draws anything now.
         std::optional<Layer> matteLayer;

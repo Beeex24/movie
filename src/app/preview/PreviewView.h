@@ -40,6 +40,8 @@ struct PreviewOverlay {
     std::vector<QPointF> motionDots; ///< one per frame
     std::vector<QPointF> motionKeys; ///< keyframes (can be dragged)
     int motionKeyHighlighted = -1;   ///< index in motionKeys under the mouse / dragged
+    /// Null objects (always shown: they draw nothing themselves).
+    std::vector<QPolygonF> nullMarkers;
 };
 
 /// Geometry shared by painting and interaction: where the canvas is drawn

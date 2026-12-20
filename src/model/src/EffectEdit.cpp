@@ -84,7 +84,7 @@ namespace {
 
 EditResult checkTransition(const Clip& c, const Transition& t)
 {
-    if (!isVisual(c.kind)) {
+    if (!isVisual(c.kind) || c.kind == ClipKind::Null) {
         return EditResult::failure("シーンチェンジは映像・画像・テキストのオブジェクトにだけ設定できます");
     }
     const EffectInfo* info = findEffectInfo(t.effect.type);

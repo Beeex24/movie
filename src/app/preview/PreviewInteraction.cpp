@@ -9,6 +9,7 @@
 #include "timeline/TimelineController.h"
 
 #include "destiny/model/TimelineEdit.h"
+#include "destiny/render/Placement.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -105,7 +106,16 @@ std::vector<PreviewInteraction::EffectPoint> PreviewInteraction::effectPoints() 
         m_session.timelineController().playhead() - clip->start, 0, std::max<std::int64_t>(0, clip->duration - 1)));
     const model::Transform t = model::transformAt(*clip, local);
     const double scale = m_presenter.canvasScale();
+    // The custom object's own values (e.g. シェイプ's path points), then the effects.
+    std::vector<const model::Effect*> sources;
+    if (clip->generator) {
+        sources.push_back(&*clip->generator);
+    }
     for (const model::Effect& stored : clip->effects) {
+        sources.push_back(&stored);
+    }
+    for (const model::Effect* source : sources) {
+        const model::Effect& stored = *source;
         const model::EffectInfo* info = model::findEffectInfo(stored.type);
         if (!info || !stored.enabled) {
             continue;
@@ -113,6 +123,13 @@ std::vector<PreviewInteraction::EffectPoint> PreviewInteraction::effectPoints() 
         const model::Effect e = model::effectAt(stored, local);
         for (const model::EffectParamInfo& p : info->params) {
             if (!p.previewHandle) {
+                continue;
+            }
+            const bool shown = std::all_of(p.handleWhen.begin(), p.handleWhen.end(), [&](const auto& c) {
+                const double v = e.value(c.key, info->param(c.key) ? info->param(c.key)->defaultValue : 0.0);
+                return v >= c.min && v <= c.max;
+            });
+            if (!shown) {
                 continue;
             }
             EffectPoint pt;
@@ -161,7 +178,9 @@ std::optional<MotionPath> PreviewInteraction::currentMotionPath() const
     }
     const LayerBox* box = selectedBox();
     const model::Clip* clip = box ? m_session.timeline().findClip(box->clip) : nullptr;
-    if (!clip) {
+    // Objects with a parent or on a path: their keyframed X / Y are not
+    // screen positions, so no path is shown (docs/MOTION.md).
+    if (!clip || clip->parent || clip->pathFollow.path) {
         return std::nullopt;
     }
     const std::int64_t local = std::clamp<std::int64_t>(m_session.timelineController().playhead() - clip->start, 0,
@@ -242,6 +261,9 @@ void PreviewInteraction::updateOverlay()
     }
     const auto& tc = m_session.timelineController();
     for (const LayerBox& b : m_presenter.currentBoxes()) {
+        if (b.null) {
+            overlay.nullMarkers.push_back(outline(b));
+        }
         if (tc.isSelected(b.clip)) {
             overlay.outlines.push_back(outline(b));
         }
@@ -409,6 +431,9 @@ bool PreviewInteraction::press(const QPointF& widgetPos, Qt::KeyboardModifiers m
     m_depthScale = box->projected ? std::max(1e-6, box->depthScale) : 1.0;
     m_screenRight = box->projected ? box->screenRight : std::array<double, 3>{1, 0, 0};
     m_screenDown = box->projected ? box->screenDown : std::array<double, 3>{0, 1, 0};
+    // 親子関係: the own X / Y are in the parent's (turned, scaled) coordinates.
+    m_parent = render::parentTransformAt(m_session.timeline(), grabbed, m_session.timelineController().playhead(),
+                                         m_session.frameRate().rational().toDouble());
     m_pathBox.reset();
     if (hit == Hit::PathKey) {
         // Grabbed a keyframe of the path: the gesture edits that frame.
@@ -511,9 +536,14 @@ void PreviewInteraction::move(const QPointF& widgetPos, Qt::KeyboardModifiers mo
             (std::abs(d.x()) >= std::abs(d.y()) ? d.ry() : d.rx()) = 0; // constrain to one axis
         }
         // Along the screen: for a turned camera this moves in X, Y and Z.
-        const double dx = d.x() * m_screenRight[0] + d.y() * m_screenDown[0];
-        const double dy = d.x() * m_screenRight[1] + d.y() * m_screenDown[1];
+        double dx = d.x() * m_screenRight[0] + d.y() * m_screenDown[0];
+        double dy = d.x() * m_screenRight[1] + d.y() * m_screenDown[1];
         const double dz = d.x() * m_screenRight[2] + d.y() * m_screenDown[2];
+        if (m_parent != model::Transform{}) {
+            const QPointF inParent = rotated(QPointF(dx, dy), -m_parent.rotation);
+            dx = inParent.x() / m_parent.scaleX;
+            dy = inParent.y() / m_parent.scaleY;
+        }
         t.x = std::round(m_start.x + dx);
         t.y = std::round(m_start.y + dy);
         if (std::abs(dz) > 1e-9) {

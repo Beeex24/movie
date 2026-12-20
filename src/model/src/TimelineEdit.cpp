@@ -531,6 +531,98 @@ EditResult setTrackMatte(Timeline& tl, const ClipId& id, TrackMatte matte, bool 
     return EditResult::success();
 }
 
+bool wouldCycle(const Timeline& tl, const ClipId& id, const ClipId& candidate)
+{
+    // Walk up from the candidate: reaching `id` means a loop.
+    std::optional<ClipId> at = candidate;
+    for (int depth = 0; at && depth < 1000; ++depth) {
+        if (*at == id) {
+            return true;
+        }
+        const Clip* c = tl.findClip(*at);
+        at = c ? c->parent : std::nullopt;
+    }
+    return at.has_value(); // an existing loop (defensive)
+}
+
+EditResult setParent(Timeline& tl, const ClipId& id, std::optional<ClipId> parent)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトには親を設定できません");
+    }
+    if (parent) {
+        const Clip* p = tl.findClip(*parent);
+        if (!p || !isVisual(p->kind)) {
+            return EditResult::failure("親にできるのは配置を持つオブジェクトだけです");
+        }
+        if (wouldCycle(tl, id, *parent)) {
+            return EditResult::failure("自分自身や自分の子孫は親にできません");
+        }
+    }
+    c->parent = parent;
+    return EditResult::success();
+}
+
+EditResult setPathFollow(Timeline& tl, const ClipId& id, const PathFollow& follow)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!isVisual(c->kind)) {
+        return EditResult::failure("このオブジェクトはパスに沿って移動できません");
+    }
+    if (follow.path) {
+        const Clip* p = tl.findClip(*follow.path);
+        if (!p || !p->generator || p->generator->type != effect_type::kShape) {
+            return EditResult::failure("パスにできるのはシェイプのオブジェクトだけです");
+        }
+        if (*follow.path == id) {
+            return EditResult::failure("自分自身のパスには沿えません");
+        }
+    }
+    if (!(follow.progress >= 0.0 && follow.progress <= 100.0)) {
+        return EditResult::failure("進み具合は 0〜100% です");
+    }
+    c->pathFollow = follow;
+    return EditResult::success();
+}
+
+EditResult setExpression(Timeline& tl, const ClipId& id, const std::string& path, const std::string& code)
+{
+    Clip* c = nullptr;
+    if (auto r = modifiableClip(tl, id, &c); !r) {
+        return r;
+    }
+    if (!animatableInfo(*c, path)) {
+        return EditResult::failure("この値にはエクスプレッションを設定できません");
+    }
+    if (code.size() > 64 * 1024) {
+        return EditResult::failure("エクスプレッションが長すぎます");
+    }
+    const bool blank = code.find_first_not_of(" \t\r\n") == std::string::npos;
+    if (blank) {
+        c->expressions.erase(path);
+    } else {
+        c->expressions[path] = code;
+    }
+    return EditResult::success();
+}
+
+Clip makeNullClip(std::int64_t duration)
+{
+    Clip c;
+    c.id = Uuid::generate();
+    c.kind = ClipKind::Null;
+    c.name = "Nullオブジェクト";
+    c.duration = std::max<std::int64_t>(1, duration);
+    return c;
+}
+
 EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode)
 {
     Clip* c = nullptr;
@@ -907,6 +999,9 @@ EditResult validateTimeline(const Timeline& tl)
             if (!keysOk) {
                 return EditResult::failure("キーフレームの並びか値が不正です");
             }
+            if (c.parent && *c.parent == c.id) {
+                return EditResult::failure("自分自身が親に設定されています");
+            }
             if (isVisual(c.kind)) {
                 if (auto err = edit::checkTransform(c.transform); !err.empty()) {
                     return EditResult::failure("配置の値が不正です：" + err);
@@ -919,7 +1014,7 @@ EditResult validateTimeline(const Timeline& tl)
             }
             if (c.transitionIn) {
                 const Transition& tr = *c.transitionIn;
-                if (!isVisual(c.kind) || tr.duration < 1 || tr.effect.id.isNull()) {
+                if (!isVisual(c.kind) || c.kind == ClipKind::Null || tr.duration < 1 || tr.effect.id.isNull()) {
                     return EditResult::failure("シーンチェンジの設定が不正です");
                 }
                 const EffectInfo* info = findEffectInfo(tr.effect.type);

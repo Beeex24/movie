@@ -79,6 +79,17 @@ EditResult setRenderMode(Timeline& tl, const ClipId& id, RenderMode mode);
 EditResult setBlendMode(Timeline& tl, const ClipId& id, BlendMode mode);
 /// トラックマット of a visual object (`keepSource`: the matte object stays visible).
 EditResult setTrackMatte(Timeline& tl, const ClipId& id, TrackMatte matte, bool keepSource);
+/// 親子関係: `parent` none removes it. Refused for itself, for objects
+/// without a placement and when the parent is (indirectly) a child of `id`.
+EditResult setParent(Timeline& tl, const ClipId& id, std::optional<ClipId> parent);
+/// True when `candidate` is `id` or one of its descendants (it cannot be its parent).
+[[nodiscard]] bool wouldCycle(const Timeline& tl, const ClipId& id, const ClipId& candidate);
+/// パスに沿って移動: `follow.path` must be a shape object (or none).
+EditResult setPathFollow(Timeline& tl, const ClipId& id, const PathFollow& follow);
+/// エクスプレッション of an animatable value; empty code removes it.
+EditResult setExpression(Timeline& tl, const ClipId& id, const std::string& path, const std::string& code);
+/// A Null object (ヌルオブジェクト) of `duration` frames: a placement that is never drawn.
+[[nodiscard]] Clip makeNullClip(std::int64_t duration);
 /// Visual objects: excluded from (or included in) camera control.
 EditResult setCameraExcluded(Timeline& tl, const ClipId& id, bool excluded);
 /// Camera control objects only. Values must pass checkCamera.

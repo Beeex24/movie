@@ -117,6 +117,7 @@ private:
     std::optional<Uuid> m_clip;
     std::optional<EffectPoint> m_point; ///< point being dragged
     model::Transform m_start;
+    model::Transform m_parent; ///< the grabbed object's parent placement (identity: none)
     std::int64_t m_localFrame = 0; ///< clip frame the gesture edits (keyframes)
     QPointF m_pressCanvas;
     QPointF m_center;     ///< object centre in canvas pixels at press

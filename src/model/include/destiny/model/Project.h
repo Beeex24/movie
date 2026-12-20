@@ -28,10 +28,10 @@ enum class TrackKind { Video, Audio };
 /// (docs/CAMERA.md). New kinds go at the end (values are used as indices).
 /// Custom: a カスタムオブジェクト (focus lines, snow, a counter, a Lua script
 /// ...) drawn by a generator (Clip::generator); see docs/CUSTOM_OBJECTS.md.
-enum class ClipKind { Video, Audio, Image, Text, Camera, Custom };
+enum class ClipKind { Video, Audio, Image, Text, Camera, Custom, Null };
 
-/// Objects that are drawn (video, image, text): they have a placement,
-/// effects and scene changes.
+/// Objects with a placement (video, image, text, custom objects, and the
+/// Null object, which has a placement but is never drawn).
 [[nodiscard]] bool isVisual(ClipKind kind) noexcept;
 
 /// How a visual object is drawn. Standard: the 2D placement used since the
@@ -214,6 +214,16 @@ struct Transition {
 /// rate (RenderSettings::frameRate). The position inside the source file is
 /// kept separately in exact engine time (sourceIn), so "edit time" and
 /// "source time" are never confused.
+/// パスに沿って移動: the object's position follows the outline of a shape
+/// object (シェイプ, its first copy, untrimmed).
+struct PathFollow {
+    std::optional<ClipId> path; ///< the shape object; none = off
+    double progress = 0.0;      ///< 0..100 % of the outline's length (animatable "pathProgress")
+    bool orient = false;        ///< turn the object along the path (adds the path's direction)
+
+    friend bool operator==(const PathFollow&, const PathFollow&) = default;
+};
+
 struct Clip {
     ClipId id;
     ClipKind kind = ClipKind::Video;
@@ -246,6 +256,13 @@ struct Clip {
     /// Keyframed values by path ("transform.x", "volume", ...; see Animate.h).
     /// While a value has keyframes they replace the plain field above.
     std::map<std::string, Animation> animations;
+    /// 親子関係: placed in the coordinates of this object (its position,
+    /// rotation and scale apply to this one). Visual objects only.
+    std::optional<ClipId> parent;
+    PathFollow pathFollow; ///< visual objects
+    /// エクスプレッション: Lua expressions by animatable path; the result
+    /// replaces the value (keyframes give `value`). See docs/EXPRESSIONS.md.
+    std::map<std::string, std::string> expressions;
 
     [[nodiscard]] std::int64_t end() const noexcept { return start + duration; } ///< exclusive
     friend bool operator==(const Clip&, const Clip&) = default;

@@ -57,6 +57,7 @@ QColor clipColor(ClipKind kind)
     case ClipKind::Text: return {0x78, 0x58, 0x3C};
     case ClipKind::Camera: return {0x2E, 0x6E, 0x72};
     case ClipKind::Custom: return {0x7A, 0x3E, 0x62};
+    case ClipKind::Null: return {0x6A, 0x6A, 0x5A};
     }
     return {0x50, 0x50, 0x50};
 }
@@ -70,6 +71,7 @@ IconId clipIcon(ClipKind kind)
     case ClipKind::Text: return IconId::Text;
     case ClipKind::Camera: return IconId::Camera;
     case ClipKind::Custom: return IconId::Effects;
+    case ClipKind::Null: return IconId::Plus;
     }
     return IconId::Media;
 }
@@ -671,10 +673,20 @@ void TimelineCanvas::showLaneMenu(const QPoint& globalPos, std::optional<std::si
                        [this, id, frame] { m_controller.addTextClip(id, frame); });
         menu.addAction(makeIcon(IconId::Camera), tr("カメラ制御を追加"), this,
                        [this, id, frame] { m_controller.addCameraClip(id, frame); });
+        QAction* shape = menu.addAction(makeIcon(IconId::Effects), tr("シェイプを追加"), this, [this, id, frame] {
+            m_controller.addCustomClip(id, frame, model::effect_type::kShape);
+        });
+        shape->setObjectName(QStringLiteral("lane.addShape"));
+        QAction* null = menu.addAction(makeIcon(IconId::Plus), tr("Nullオブジェクトを追加"), this,
+                                       [this, id, frame] { m_controller.addNullClip(id, frame); });
+        null->setObjectName(QStringLiteral("lane.addNull"));
         QMenu* custom = menu.addMenu(makeIcon(IconId::Effects), tr("カスタムオブジェクトを追加"));
         custom->setObjectName(QStringLiteral("menu.customObjects"));
         bool scripts = false;
         for (const model::EffectInfo* info : generatorCatalog()) {
+            if (info->type == model::effect_type::kShape) {
+                continue; // its own menu item
+            }
             const bool script = info->type.rfind("script.", 0) == 0;
             if (script && !scripts) {
                 custom->addSeparator(); // the user's Lua scripts after the built-in ones

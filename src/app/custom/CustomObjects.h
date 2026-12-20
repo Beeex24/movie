@@ -40,6 +40,9 @@ using GeneratorFunction = std::function<RgbaImage(const GeneratorInput&)>;
 /// Registers a generator: its descriptor (target Generator) in the model's
 /// effect registry and its drawing function. Returns an error or empty.
 std::string registerGenerator(model::EffectInfo info, GeneratorFunction draw);
+/// Adds the drawing of a generator whose descriptor is already registered
+/// (by the engine, e.g. シェイプ). Returns an error or empty.
+std::string registerGeneratorDrawing(const std::string& type, GeneratorFunction draw);
 /// The drawing function of a registered generator, or nullptr.
 [[nodiscard]] const GeneratorFunction* findGenerator(std::string_view type);
 /// All registered generators' descriptors, in registration order (menus).

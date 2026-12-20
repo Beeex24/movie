@@ -65,14 +65,17 @@ add_library(destiny_ui STATIC
     effects/ParamEditors.h
     properties/PropertiesPanel.cpp properties/PropertiesPanel.h
     properties/CameraProperties.cpp properties/CameraProperties.h
+    properties/LinkProperties.cpp properties/LinkProperties.h
     properties/PropertyWidgets.cpp properties/PropertyWidgets.h
     keyframes/BezierDialog.cpp keyframes/BezierDialog.h
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
+    keyframes/ExpressionDialog.cpp keyframes/ExpressionDialog.h
     keyframes/MotionButton.cpp keyframes/MotionButton.h
     custom/CustomObjects.cpp custom/CustomObjects.h
     effects/CurveWidget.cpp effects/CurveWidget.h
     properties/CustomObjectProperties.cpp properties/CustomObjectProperties.h
     custom/BuiltinCustomObjects.cpp
+    custom/ShapeObject.cpp custom/ShapeObject.h
     custom/LuaCustomObjects.cpp custom/LuaCustomObjects.h
     preview/PreviewPresenter.cpp preview/PreviewPresenter.h
     preview/PreviewRenderer.cpp preview/PreviewRenderer.h

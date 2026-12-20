@@ -4,6 +4,7 @@
 // docs/CUSTOM_OBJECTS.md for the parameters and formulas.
 
 #include "CustomObjects.h"
+#include "ShapeObject.h"
 
 #include "preview/LayerRasterizer.h"
 
@@ -922,6 +923,7 @@ void registerBuiltinCustomObjects()
             }
         }
     });
+    registerShapeObject();
 }
 
 } // namespace destiny::ui

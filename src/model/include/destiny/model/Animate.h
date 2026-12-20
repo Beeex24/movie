@@ -47,6 +47,7 @@ inline constexpr const char* kCameraTargetX = "camera.targetX";
 inline constexpr const char* kCameraTargetY = "camera.targetY";
 inline constexpr const char* kCameraTargetZ = "camera.targetZ";
 inline constexpr const char* kVolume = "volume";
+inline constexpr const char* kPathProgress = "pathProgress"; ///< パスに沿って移動 (0..100 %)
 [[nodiscard]] std::string effect(const EffectId& effect, std::string_view key);
 } // namespace param
 

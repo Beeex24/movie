@@ -36,6 +36,7 @@ public:
     /// Empty path or no clip: the button is disabled.
     void setTarget(std::optional<model::ClipId> clip, std::string path);
     [[nodiscard]] State state() const noexcept { return m_state; }
+    [[nodiscard]] bool hasExpression() const;
     [[nodiscard]] const std::string& path() const noexcept { return m_path; }
     [[nodiscard]] const std::optional<model::ClipId>& clipId() const noexcept { return m_clip; }
 

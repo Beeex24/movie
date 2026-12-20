@@ -558,6 +558,21 @@ json clipToJson(const Clip& c)
         j["transitionIn"] = {{"duration", c.transitionIn->duration},
                              {"effect", effectsToJson({c.transitionIn->effect}).at(0)}};
     }
+    if (c.parent) {
+        j["parent"] = c.parent->toString();
+    }
+    if (c.pathFollow != PathFollow{}) {
+        j["pathFollow"] = {{"path", idOrNull(c.pathFollow.path)},
+                           {"progress", c.pathFollow.progress},
+                           {"orient", c.pathFollow.orient}};
+    }
+    if (!c.expressions.empty()) {
+        json ex = json::object();
+        for (const auto& [path, code] : c.expressions) {
+            ex[path] = code;
+        }
+        j["expressions"] = std::move(ex);
+    }
     return j;
 }
 
@@ -635,6 +650,24 @@ Clip clipFromJson(const json& j)
         t.duration = tj.at("duration").get<std::int64_t>();
         t.effect = effectsFromJson(json::array({tj.at("effect")})).at(0);
         c.transitionIn = std::move(t);
+    }
+    if (j.contains("parent") && !j.at("parent").is_null()) {
+        c.parent = parseId(j.at("parent"), "親オブジェクト");
+    }
+    if (j.contains("pathFollow")) {
+        const json& pj = j.at("pathFollow");
+        if (pj.contains("path") && !pj.at("path").is_null()) {
+            c.pathFollow.path = parseId(pj.at("path"), "パス");
+        }
+        c.pathFollow.progress = std::clamp(pj.value("progress", 0.0), 0.0, 100.0);
+        c.pathFollow.orient = pj.value("orient", false);
+    }
+    if (j.contains("expressions")) {
+        for (const auto& [path, code] : j.at("expressions").items()) {
+            if (code.is_string() && !code.get<std::string>().empty()) {
+                c.expressions[path] = code.get<std::string>();
+            }
+        }
     }
     return c;
 }
@@ -752,6 +785,9 @@ void migrate_14_to_15(json& /*doc*/) {}
 /// v15 -> v16: clips gained "trackMatte" / "matteKeepSource" (missing = none).
 /// Effects gained types (chroma key, mask, tone curve ...). Nothing to convert.
 void migrate_15_to_16(json& /*doc*/) {}
+/// v16 -> v17: clips of kind "null"; clips gained "parent", "pathFollow" and
+/// "expressions" (missing = none). Nothing to convert.
+void migrate_16_to_17(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -775,6 +811,7 @@ void migrate(json& doc)
         case 13: migrate_13_to_14(doc); break;
         case 14: migrate_14_to_15(doc); break;
         case 15: migrate_15_to_16(doc); break;
+        case 16: migrate_16_to_17(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

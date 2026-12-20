@@ -79,6 +79,10 @@ TEST_CASE("every visual effect has a processor, defaults change nothing visible"
             CHECK(findTransitionProcessor(info->type));
             continue;
         }
+        if (info->target == model::EffectTarget::Generator) {
+            CHECK_FALSE(findVideoProcessor(info->type)); // drawn by the app (シェイプ)
+            continue;
+        }
         REQUIRE(findVideoProcessor(info->type));
     }
     const RgbaImage src = gradient(40, 30);

@@ -111,6 +111,18 @@ struct Layer {
     friend bool operator==(const Layer&, const Layer&) = default;
 };
 
+/// A Null object at this frame (never drawn; the preview shows a marker).
+struct NullMarker {
+    model::ClipId clip;
+    double centerX = 0; ///< canvas pixels
+    double centerY = 0;
+    double rotation = 0;
+    double scaleX = 1; ///< canvas pixels per project pixel (object scale x canvas scale)
+    double scaleY = 1;
+
+    friend bool operator==(const NullMarker&, const NullMarker&) = default;
+};
+
 /// Everything needed to draw one output frame, back to front. Built on the
 /// UI thread from the document (cheap, pure) and handed to a renderer
 /// thread, which never touches the document itself.
@@ -123,6 +135,7 @@ struct FramePlan {
     /// The camera control object filming this frame, if any (its view is in
     /// the placement of the extended layers below it).
     std::optional<model::ClipId> camera;
+    std::vector<NullMarker> nulls; ///< Null objects showing at this frame
 
     friend bool operator==(const FramePlan&, const FramePlan&) = default;
 };

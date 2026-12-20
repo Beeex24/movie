@@ -154,6 +154,15 @@ std::optional<Slot> resolve(Clip& clip, std::string_view path, bool forWrite)
                 return s;
             }
         }
+        if (path == param::kPathProgress) {
+            Slot s;
+            s.info = {param::kPathProgress, "パスの進み具合", 0.0, 100.0, false};
+            s.plain = &clip.pathFollow.progress;
+            s.plainValue = *s.plain;
+            s.map = &clip.animations;
+            s.mapKey = param::kPathProgress;
+            return s;
+        }
     } else if (clip.kind == ClipKind::Camera) {
         for (const auto& f : kCameraFields) {
             if (path == f.path) {
@@ -296,6 +305,9 @@ std::vector<AnimatableInfo> animatableValues(const Clip& clip)
         for (std::size_t i = 0; i < count; ++i) {
             const auto& f = kTransformFields[i];
             out.push_back({f.path, f.label, f.min, f.max, f.minExclusive});
+        }
+        if (clip.pathFollow.path) {
+            out.push_back({param::kPathProgress, "パスの進み具合", 0.0, 100.0, false});
         }
     } else if (clip.kind == ClipKind::Audio) {
         out.push_back({param::kVolume, "音量", 0.0, 4.0, false});

@@ -104,6 +104,15 @@ struct EffectParamInfo {
     HandleOrigin handleOrigin = HandleOrigin::ImageCenter;
     double handleFractionX = 0.0; ///< EffectInput: -0.5 (left) .. 0.5 (right)
     double handleFractionY = 0.0; ///< EffectInput: -0.5 (top) .. 0.5 (bottom)
+    /// The handle is shown only while every condition holds (e.g. a path
+    /// vertex: the shape is パス and there are at least that many vertices).
+    struct HandleCondition {
+        std::string key; ///< numeric key of another parameter of the same effect
+        double min = -1e300;
+        double max = 1e300;
+        friend bool operator==(const HandleCondition&, const HandleCondition&) = default;
+    };
+    std::vector<HandleCondition> handleWhen;
 
     /// Keys under which the value is stored in Effect::params (Point: two).
     [[nodiscard]] std::vector<std::string> numericKeys() const;
@@ -179,6 +188,7 @@ inline constexpr const char* kLensFlare = "destiny.lensflare";
 inline constexpr const char* kBloom = "destiny.bloom";
 inline constexpr const char* kChromaticAberration = "destiny.chromaticaberration";
 inline constexpr const char* kFractalNoise = "destiny.fractalnoise";
+inline constexpr const char* kShape = "destiny.shape"; ///< シェイプ (a generator, docs/SHAPES.md)
 inline constexpr const char* kFade = "destiny.fade";
 inline constexpr const char* kVolume = "destiny.volume";
 // Effect phase 2 (colour)
