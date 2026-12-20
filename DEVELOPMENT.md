@@ -96,7 +96,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | テスト | ✅ 307/307 成功、GPU の 2 件は環境なしでスキップ（追加 1 件：鏡像・輝度・色相・透明度・奇数の大きさ） |
 | 互換性 | ✅ 新しいエフェクトの追加のみ（保存形式は変わらない） |
 | 表示確認 | ✅ 5 種類の反転の見本 |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 
 ### 2026-12-20 カスタムオブジェクトと Lua スクリプト 完了（0.29.0、Windows 実機での確認を除く）
