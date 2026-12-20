@@ -99,7 +99,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデルの全テスト、追跡・Phase 3 のエンジンと UI のテストで検出なし |
 | ThreadSanitizer | ✅ 追跡の計算で検出なし。UI テストでは FFmpeg の内部スレッドと Qt のイベント経由の受け渡し（どちらも計測されないライブラリ内）の既知の報告のみで、追跡のデータ（ミューテックスで保護）には出ていない |
 | 表示確認 | ✅ 追跡の画面（軌跡・パターン・探索範囲） |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：追跡は位置のみ（回転・拡大率・遠近は未対応）。Phase 4 の残り 6 項目はユーザーの判断で見送り（動作を軽く保つため）
 
