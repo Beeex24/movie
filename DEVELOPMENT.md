@@ -98,7 +98,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、カスタムオブジェクト・装飾・合成モード・キーフレームの UI テストで検出なし |
 | ThreadSanitizer | ⚠ カスタムオブジェクトのテストで、Qt の描画が内部で使うスレッドプールの new/delete の誤検出（Qt が計測されていないため）。Destiny のコード同士の競合はなし |
 | 表示確認 | ✅ 15 種と例のスクリプト 2 つの見本、プロパティ |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ（scripts と Lua のライセンスを含む）・インストーラ成功。⚠ 実機での操作は未確認 |
 
 **制限・未実装**：AviUtl のスクリプト（obj.～）とは互換性がない（Destiny 独自の関数）。スクリプトのヘッダーの変更は再起動で反映
 
