@@ -226,7 +226,11 @@ void applyVideoEffects(EffectedImage& img, const std::vector<model::Effect>& eff
         trace->before = img;
         trace->after.clear();
     }
+    img.stages.clear();
     for (const auto& e : effects) {
+        if (e.enabled) {
+            img.stages.push_back({e.id, img.image.width, img.image.height, img.offsetX, img.offsetY});
+        }
         const VideoEffectProcessor* processor = e.enabled ? findVideoProcessor(e.type) : nullptr;
         if (e.enabled && !processor) {
             const model::EffectInfo* info = model::findEffectInfo(e.type);

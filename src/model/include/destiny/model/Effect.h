@@ -96,8 +96,14 @@ struct EffectParamInfo {
     enum class HandleOrigin {
         ImageCenter,  ///< centre of the object's (effected) image, e.g. a blur centre
         ObjectAnchor, ///< the object's position (reference point), e.g. a rotation pivot
+        /// A point of the image this effect receives (after the effects
+        /// before it): its centre plus handleFraction x its size. The value is
+        /// an offset from there, e.g. a corner of コーナーピン (-0.5, -0.5).
+        EffectInput,
     };
     HandleOrigin handleOrigin = HandleOrigin::ImageCenter;
+    double handleFractionX = 0.0; ///< EffectInput: -0.5 (left) .. 0.5 (right)
+    double handleFractionY = 0.0; ///< EffectInput: -0.5 (top) .. 0.5 (bottom)
 
     /// Keys under which the value is stored in Effect::params (Point: two).
     [[nodiscard]] std::vector<std::string> numericKeys() const;
@@ -165,6 +171,14 @@ inline constexpr const char* kDisplacement = "destiny.displacement";
 inline constexpr const char* kToneCurve = "destiny.tonecurve";
 inline constexpr const char* kLevels = "destiny.levels";
 inline constexpr const char* kLut = "destiny.lut";
+inline constexpr const char* kCornerPin = "destiny.cornerpin";
+inline constexpr const char* kMeshWarp = "destiny.meshwarp";
+inline constexpr const char* kBezierWarp = "destiny.bezierwarp";
+inline constexpr const char* kTurbulentDisplace = "destiny.turbulentdisplace";
+inline constexpr const char* kLensFlare = "destiny.lensflare";
+inline constexpr const char* kBloom = "destiny.bloom";
+inline constexpr const char* kChromaticAberration = "destiny.chromaticaberration";
+inline constexpr const char* kFractalNoise = "destiny.fractalnoise";
 inline constexpr const char* kFade = "destiny.fade";
 inline constexpr const char* kVolume = "destiny.volume";
 // Effect phase 2 (colour)

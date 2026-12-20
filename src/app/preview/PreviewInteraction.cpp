@@ -124,9 +124,21 @@ std::vector<PreviewInteraction::EffectPoint> PreviewInteraction::effectPoints() 
             pt.scaleX = t.scaleX * scale;
             pt.scaleY = t.scaleY * scale;
             pt.rotation = b->rotation;
-            pt.origin = p.handleOrigin == model::EffectParamInfo::HandleOrigin::ObjectAnchor
-                            ? QPointF(b->anchorX, b->anchorY)
-                            : QPointF(b->centerX, b->centerY);
+            using Origin = model::EffectParamInfo::HandleOrigin;
+            if (p.handleOrigin == Origin::EffectInput) {
+                // On the image this effect received: its centre plus a fraction of its size.
+                const auto st = std::find_if(b->effectStages.begin(), b->effectStages.end(),
+                                             [&](const render::EffectStage& s) { return s.effect == stored.id; });
+                if (st == b->effectStages.end()) {
+                    continue; // not drawn this frame (e.g. an empty image)
+                }
+                const QPointF onImage(st->offsetX + p.handleFractionX * st->width,
+                                    st->offsetY + p.handleFractionY * st->height);
+                pt.origin = QPointF(b->anchorX, b->anchorY) + rotated(onImage, b->rotation);
+            } else {
+                pt.origin = p.handleOrigin == Origin::ObjectAnchor ? QPointF(b->anchorX, b->anchorY)
+                                                                   : QPointF(b->centerX, b->centerY);
+            }
             pt.min = p.min;
             pt.max = p.max;
             const QPointF v(e.value(p.key + ".x") * pt.scaleX, e.value(p.key + ".y") * pt.scaleY);

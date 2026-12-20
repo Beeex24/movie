@@ -40,6 +40,10 @@ add_library(destiny_render STATIC
     src/effects/Rotate.cpp
     src/effects/Flip.cpp
     src/effects/Keying.cpp
+    src/effects/WarpCommon.cpp
+    src/effects/WarpEffects.cpp
+    src/effects/OpticsEffects.cpp
+    src/effects/FractalNoise.cpp
     src/effects/MaskEffects.cpp
     src/effects/ToneEffects.cpp
     src/effects/Scale.cpp

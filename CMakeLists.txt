@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Destiny
-    VERSION 0.31.0
+    VERSION 0.32.0
     DESCRIPTION "Object-based multitrack video editor for Windows"
     LANGUAGES CXX)
 

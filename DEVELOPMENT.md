@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.31.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.32.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.31.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.32.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,20 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-20 追加開発 Phase 2（高度な映像加工）完了（0.32.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件 |
+| テスト | ✅ 325/325 成功、GPU の 2 件は環境なしでスキップ（追加 8 件：描画 7、プレビューの点 1） |
+| 互換性 | ✅ 保存形式は変更なし（v16）。既存のエフェクトの結果は変わらない |
+| AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、Phase 1・2・エフェクトの UI テストで検出なし |
+| ThreadSanitizer | ✅ Phase 2 の描画テストで検出なし（網の変形・ノイズの並列処理） |
+| 表示確認 | ✅ 8 機能 15 例の見本（処理時間つき） |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+
+**制限・未実装**：メッシュワープの格子は 4×4 固定。レンズフレアは画像の範囲の中だけ。次は Phase 3（Null オブジェクト・親子関係・パスアニメーション・リピーター・パスのトリミング・シェイプレイヤー・エクスプレッション）
+
 
 ### 2026-12-20 追加開発 Phase 1（編集の基本性能）完了（0.31.0、Windows 実機での確認を除く）
 | 項目 | 結果 |

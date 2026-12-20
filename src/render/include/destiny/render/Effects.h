@@ -34,10 +34,22 @@ struct EffectContext {
 /// object's anchor (the transform position), in image pixels before the
 /// object's own rotation. Crop moves the centre; scale and rotate effects
 /// work around the anchor.
+/// Size and centre of the image one effect received (EffectedImage::stages).
+struct EffectStage {
+    model::EffectId effect;
+    int width = 0;
+    int height = 0;
+    double offsetX = 0.0;
+    double offsetY = 0.0;
+};
+
 struct EffectedImage {
     RgbaImage image;
     double offsetX = 0.0;
     double offsetY = 0.0;
+    /// Filled by applyVideoEffects: the input of each enabled effect, for
+    /// the preview handles placed on that image (HandleOrigin::EffectInput).
+    std::vector<EffectStage> stages;
 };
 
 /// Function form of a visual effect's processing (see EffectDefinition.h).

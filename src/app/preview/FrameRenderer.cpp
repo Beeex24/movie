@@ -260,6 +260,8 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
 
     // Composites a picture whose centre is offset by (ox, oy) in the
     // picture's own axes, and reports where it went.
+    // Effect stages of the picture being placed (set by withPicture).
+    const std::vector<render::EffectStage>* stagesNow = nullptr;
     auto put = [&](RgbaImage& target, const render::Layer& layer, const RgbaImage& img, double ox, double oy,
                    LayerBoxes* bx) {
         if (layer.space) {
@@ -278,6 +280,9 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
         if (bx) {
             bx->push_back({layer.clip, cx, cy, static_cast<double>(img.width), static_cast<double>(img.height),
                            layer.rotation, layer.centerX, layer.centerY});
+            if (stagesNow) {
+                bx->back().effectStages = *stagesNow;
+            }
         }
     };
 
@@ -309,7 +314,9 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
                 fresh = render::applyLayerEffectsUnrotated(layer, *img);
             }
             const render::EffectedImage& fx = hit ? *hit : fresh;
+            stagesNow = &fx.stages;
             use(fx.image, nullptr, fx.offsetX, fx.offsetY);
+            stagesNow = nullptr;
             if (!hit) {
                 storeEffected(layer, path, std::move(fresh));
             }

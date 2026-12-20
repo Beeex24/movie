@@ -169,7 +169,7 @@ TEST_CASE("radial blur: blurs along the rays from the centre", "[effects][blur-e
     const RgbaImage src = stripes(81, 81);
     const EffectedImage out = run(src, fx(et::kRadialBlur, {{"strength", 40}}));
     REQUIRE(out.image.width == 81); // the size is kept
-    CHECK(rowContrast(out, 40, 60, 78) < rowContrast(EffectedImage{src, 0, 0}, 40, 60, 78) * 0.5);
+    CHECK(rowContrast(out, 40, 60, 78) < rowContrast(EffectedImage{src, 0, 0, {}}, 40, 60, 78) * 0.5);
     for (int y : {2, 20, 60, 78}) {
         CHECK(redAt(out, 41, y) == src.pixel(41, y)[0]);
     }

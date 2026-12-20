@@ -46,6 +46,9 @@ struct LayerBox {
     std::array<double, 3> screenDown{0, 1, 0};
     /// Extended drawing: how the object was placed and seen (for the gizmo).
     std::optional<render::Placement3D> placement{};
+    /// The image each effect received (for handles on it), offsets in the
+    /// picture's own axes from the anchor.
+    std::vector<render::EffectStage> effectStages{};
 };
 using LayerBoxes = std::vector<LayerBox>;
 
