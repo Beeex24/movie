@@ -12,7 +12,7 @@ TrackKind trackKindFor(ClipKind kind) noexcept
 
 bool isVisual(ClipKind kind) noexcept
 {
-    return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Text;
+    return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Text || kind == ClipKind::Custom;
 }
 
 const char* toString(BlendMode mode) noexcept
@@ -264,6 +264,7 @@ const char* toString(ClipKind kind) noexcept
     case ClipKind::Image: return "image";
     case ClipKind::Text: return "text";
     case ClipKind::Camera: return "camera";
+    case ClipKind::Custom: return "custom";
     }
     return "video";
 }
@@ -281,7 +282,7 @@ std::optional<TrackKind> trackKindFromString(std::string_view s) noexcept
 
 std::optional<ClipKind> clipKindFromString(std::string_view s) noexcept
 {
-    for (auto k : {ClipKind::Video, ClipKind::Audio, ClipKind::Image, ClipKind::Text, ClipKind::Camera}) {
+    for (auto k : {ClipKind::Video, ClipKind::Audio, ClipKind::Image, ClipKind::Text, ClipKind::Camera, ClipKind::Custom}) {
         if (s == toString(k)) {
             return k;
         }

@@ -93,6 +93,7 @@ add_executable(destiny_model_tests
     model/test_camera_targets.cpp
     model/test_camera_animation.cpp
     model/test_motion.cpp
+    model/test_custom_objects.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_model_tests PRIVATE Destiny::model Destiny::render Catch2::Catch2WithMain)
@@ -119,13 +120,15 @@ add_executable(destiny_ui_tests
     app/test_motion_path_ui.cpp
     app/test_blend_ui.cpp
     app/test_text_decoration_ui.cpp
+    app/test_custom_objects_ui.cpp
     app/test_gizmo.cpp
     app/test_camera_export.cpp
     app/test_export.cpp
     app/test_project_safety.cpp
     support/RegisterEffects.cpp
 )
-target_compile_definitions(destiny_ui_tests PRIVATE DESTINY_TEST_MEDIA_DIR="${DESTINY_TEST_MEDIA_DIR}")
+target_compile_definitions(destiny_ui_tests PRIVATE DESTINY_TEST_MEDIA_DIR="${DESTINY_TEST_MEDIA_DIR}"
+    DESTINY_SCRIPTS_DIR="${PROJECT_SOURCE_DIR}/scripts")
 target_link_libraries(destiny_ui_tests PRIVATE Destiny::ui Catch2::Catch2)
 add_dependencies(destiny_ui_tests destiny_test_media)
 destiny_set_warnings(destiny_ui_tests)

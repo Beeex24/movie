@@ -1,5 +1,11 @@
 #include "AppSession.h"
 
+#include "custom/CustomObjects.h"
+#include "custom/LuaCustomObjects.h"
+
+#include <cstdio>
+#include <mutex>
+
 #include "destiny/model/Backup.h"
 #include "destiny/render/EffectDefinition.h"
 
@@ -25,6 +31,17 @@ namespace {
 QObject* registeringEffects(QObject* parent)
 {
     render::registerBuiltinEffects();
+    registerBuiltinCustomObjects();
+    // Lua custom objects: next to the program and in the user's folder (once).
+    static std::once_flag scripts;
+    std::call_once(scripts, [] {
+        for (const auto& folder : customObjectScriptFolders()) {
+            const auto report = loadCustomObjectScripts(folder);
+            for (const auto& e : report.errors) {
+                std::fprintf(stderr, "custom object script: %s\n", e.c_str());
+            }
+        }
+    });
     return parent;
 }
 } // namespace

@@ -48,6 +48,9 @@ EditResult add(std::vector<Effect>& c, ClipKind kind, Effect effect, std::size_t
         if (info->target == EffectTarget::Transition) {
             return EditResult::failure("シーンチェンジはエフェクトとしては追加できません（オブジェクトの始まりに設定します）");
         }
+        if (info->target == EffectTarget::Generator) {
+            return EditResult::failure("カスタムオブジェクトはエフェクトとしては追加できません");
+        }
         return EditResult::failure(info->target == EffectTarget::Audio ? "音声クリップにだけ追加できるエフェクトです"
                                                                         : "映像・画像・テキストにだけ追加できるエフェクトです");
     }

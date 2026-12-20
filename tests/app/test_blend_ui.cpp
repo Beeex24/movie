@@ -81,7 +81,7 @@ TEST_CASE("blend mode: edited, saved, rendered", "[blend][blend-ui]")
 
     // Saved and loaded; normal is not written.
     const std::string json = model::serializeProject(s.project(), {});
-    CHECK(json.find("\"formatVersion\": 14") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 15") != std::string::npos);
     CHECK(json.find("\"blendMode\": \"lighten\"") != std::string::npos);
     const auto loaded = model::parseProject(json, {});
     INFO(loaded.error);

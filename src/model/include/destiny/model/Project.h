@@ -26,7 +26,9 @@ enum class TrackKind { Video, Audio };
 /// Camera: a camera control object (カメラ制御). Not media and not drawn:
 /// it films the extended (3D) objects on the layers below it
 /// (docs/CAMERA.md). New kinds go at the end (values are used as indices).
-enum class ClipKind { Video, Audio, Image, Text, Camera };
+/// Custom: a カスタムオブジェクト (focus lines, snow, a counter, a Lua script
+/// ...) drawn by a generator (Clip::generator); see docs/CUSTOM_OBJECTS.md.
+enum class ClipKind { Video, Audio, Image, Text, Camera, Custom };
 
 /// Objects that are drawn (video, image, text): they have a placement,
 /// effects and scene changes.
@@ -227,6 +229,10 @@ struct Clip {
     double volume = 1.0;          ///< audio objects, linear gain 0..4 (used from Phase 6)
     std::vector<Effect> effects;  ///< processed first to last, after the object is drawn at its size
     std::optional<Transition> transitionIn; ///< visual objects: シーンチェンジ into this clip
+    /// Custom objects: what draws them, an effect-like instance of a
+    /// generator (EffectTarget::Generator). Its numbers can have keyframes
+    /// ("effect.<id>.<key>" like effect parameters).
+    std::optional<Effect> generator;
     /// Keyframed values by path ("transform.x", "volume", ...; see Animate.h).
     /// While a value has keyframes they replace the plain field above.
     std::map<std::string, Animation> animations;

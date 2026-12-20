@@ -1,6 +1,7 @@
 #include "PropertiesPanel.h"
 
 #include "CameraProperties.h"
+#include "CustomObjectProperties.h"
 
 #include "AppSession.h"
 #include "PropertyWidgets.h"
@@ -119,11 +120,13 @@ PropertiesPanel::PropertiesPanel(AppSession& session, QWidget* parent) : QWidget
     buildTiming(host);
     m_camera = new CameraProperties(session, host);
     m_camera->hide();
+    m_custom = new CustomObjectProperties(session, host);
+    m_custom->hide();
     buildTransform(host);
     buildFade(host);
     buildAudio(host);
     buildText(host);
-    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), m_transform, m_fade, m_audio, m_text}) {
+    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), static_cast<QGroupBox*>(m_custom), m_transform, m_fade, m_audio, m_text}) {
         v->addWidget(g);
     }
     v->addStretch(1);
@@ -728,15 +731,16 @@ void PropertiesPanel::reload()
     const bool visual = isVisual(c->kind);
     const bool isText = c->kind == ClipKind::Text;
 
-    const char* kinds[] = {"動画", "音声", "画像", "テキスト", "カメラ制御"};
+    const char* kinds[] = {"動画", "音声", "画像", "テキスト", "カメラ制御", "カスタムオブジェクト"};
     m_title->setText(fromUtf8(isText ? (c->text.empty() ? std::string("テキスト") : c->text.substr(0, 60)) : c->name)
                          .replace(QLatin1Char('\n'), QLatin1Char(' ')));
     m_subtitle->setText(tr("%1 · %2").arg(tr(kinds[static_cast<int>(c->kind)]), fromUtf8(track.name)));
     m_lockNote->setVisible(track.locked);
-    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), m_transform, m_fade, m_audio, m_text}) {
+    for (QGroupBox* g : {m_timing, static_cast<QGroupBox*>(m_camera), static_cast<QGroupBox*>(m_custom), m_transform, m_fade, m_audio, m_text}) {
         g->setEnabled(!track.locked);
     }
     m_camera->showClip(c->kind == ClipKind::Camera ? std::optional<Uuid>(c->id) : std::nullopt);
+    m_custom->showClip(c->kind == ClipKind::Custom ? std::optional<Uuid>(c->id) : std::nullopt);
     m_fade->setVisible(c->kind != ClipKind::Camera);
 
     // Timing

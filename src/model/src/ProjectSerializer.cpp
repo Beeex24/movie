@@ -547,6 +547,9 @@ json clipToJson(const Clip& c)
     if (c.blendMode != BlendMode::Normal) {
         j["blendMode"] = toString(c.blendMode);
     }
+    if (c.generator) {
+        j["generator"] = effectsToJson({*c.generator}).at(0);
+    }
     if (c.transitionIn) {
         j["transitionIn"] = {{"duration", c.transitionIn->duration},
                              {"effect", effectsToJson({c.transitionIn->effect}).at(0)}};
@@ -604,6 +607,9 @@ Clip clipFromJson(const json& j)
     c.volume = j.value("volume", 1.0);
     if (j.contains("textStyle")) {
         c.textStyle = textStyleFromJson(j.at("textStyle"));
+    }
+    if (j.contains("generator")) {
+        c.generator = effectsFromJson(json::array({j.at("generator")})).at(0);
     }
     if (j.contains("effects")) {
         c.effects = effectsFromJson(j.at("effects"));
@@ -728,6 +734,9 @@ void migrate_12_to_13(json& /*doc*/) {}
 /// v13 -> v14: text styles gained "decoration" (文字の装飾; missing =
 /// custom, the values as they are) and "fill" (missing = true).
 void migrate_13_to_14(json& /*doc*/) {}
+/// v14 -> v15: clips of kind "custom" (カスタムオブジェクト) with a
+/// "generator" (an effect-like object). Nothing to convert.
+void migrate_14_to_15(json& /*doc*/) {}
 
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
@@ -749,6 +758,7 @@ void migrate(json& doc)
         case 11: migrate_11_to_12(doc); break;
         case 12: migrate_12_to_13(doc); break;
         case 13: migrate_13_to_14(doc); break;
+        case 14: migrate_14_to_15(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

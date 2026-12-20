@@ -181,7 +181,16 @@ std::optional<Slot> resolve(Clip& clip, std::string_view path, bool forWrite)
     if (!splitEffectPath(path, &id, &key)) {
         return std::nullopt;
     }
+    // Effects of the chain and the generator of a custom object.
+    std::vector<Effect*> all;
     for (auto& e : clip.effects) {
+        all.push_back(&e);
+    }
+    if (clip.generator) {
+        all.push_back(&*clip.generator);
+    }
+    for (Effect* ep : all) {
+        Effect& e = *ep;
         if (e.id != id) {
             continue;
         }
@@ -295,7 +304,15 @@ std::vector<AnimatableInfo> animatableValues(const Clip& clip)
             out.push_back({f.path, f.label, f.min, f.max, false});
         }
     }
+    std::vector<const Effect*> all;
+    if (clip.generator) {
+        all.push_back(&*clip.generator); // the custom object's own values first
+    }
     for (const auto& e : clip.effects) {
+        all.push_back(&e);
+    }
+    for (const Effect* ep : all) {
+        const Effect& e = *ep;
         if (const EffectInfo* info = findEffectInfo(e.type)) {
             for (const auto& p : info->params) {
                 if (!p.keyframeable()) {
@@ -420,6 +437,9 @@ std::vector<std::int64_t> keyframeFrames(const Clip& clip)
     for (const auto& e : clip.effects) {
         collect(e.animations);
     }
+    if (clip.generator) {
+        collect(clip.generator->animations);
+    }
     return {frames.begin(), frames.end()};
 }
 
@@ -433,6 +453,11 @@ void shiftKeyframes(Clip& clip, std::int64_t delta)
     }
     for (auto& e : clip.effects) {
         for (auto& [k, a] : e.animations) {
+            a.shift(delta);
+        }
+    }
+    if (clip.generator) {
+        for (auto& [k, a] : clip.generator->animations) {
             a.shift(delta);
         }
     }

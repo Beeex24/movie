@@ -167,7 +167,7 @@ TEST_CASE("text decoration: saving and properties", "[text-decoration]")
 
     // Saved and loaded.
     const std::string json = model::serializeProject(s.project(), {});
-    CHECK(json.find("\"formatVersion\": 14") != std::string::npos);
+    CHECK(json.find("\"formatVersion\": 15") != std::string::npos);
     CHECK(json.find("\"decoration\": \"outlineOnly\"") != std::string::npos);
     const auto loaded = model::parseProject(json, {});
     INFO(loaded.error);

@@ -70,6 +70,8 @@ public:
     bool addTextClip(const model::TrackId& track, std::int64_t frame);
     /// A camera control object (default camera settings) on a video track.
     bool addCameraClip(const model::TrackId& track, std::int64_t frame);
+    /// Adds a custom object (カスタムオブジェクト) of generator `type` at `frame`.
+    bool addCustomClip(const model::TrackId& track, std::int64_t frame, const std::string& type);
 
     bool addTrack(model::TrackKind kind, std::size_t index);
     bool removeTrack(const model::TrackId& id);

@@ -21,6 +21,7 @@ enum class EffectTarget {
     Visual,     ///< video, image and text objects (pixels)
     Audio,      ///< audio objects (samples)
     Transition, ///< シーンチェンジ: switches from one picture to another (Clip::transitionIn), not in effect chains
+    Generator,  ///< カスタムオブジェクト: draws a custom object (Clip::generator), not in effect chains
 };
 
 /// Menu groups of the effect browser (in this order).
@@ -105,6 +106,10 @@ struct EffectInfo {
     EffectCategory category = EffectCategory::Other;
     EffectTarget target = EffectTarget::Visual;
     std::vector<EffectParamInfo> params;
+    /// Generators: they get the object's recent positions (ライン(移動軌跡)) /
+    /// draw through the camera themselves (ランダム小物配置(カメラ制御)).
+    bool generatorTrail = false;
+    bool generatorCamera = false;
 
     [[nodiscard]] const EffectParamInfo* param(std::string_view key) const;
     /// The parameter a stored numeric key belongs to ("center.x" -> center).

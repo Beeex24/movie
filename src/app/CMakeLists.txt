@@ -69,6 +69,10 @@ add_library(destiny_ui STATIC
     keyframes/BezierDialog.cpp keyframes/BezierDialog.h
     keyframes/KeyframeButton.cpp keyframes/KeyframeButton.h
     keyframes/MotionButton.cpp keyframes/MotionButton.h
+    custom/CustomObjects.cpp custom/CustomObjects.h
+    properties/CustomObjectProperties.cpp properties/CustomObjectProperties.h
+    custom/BuiltinCustomObjects.cpp
+    custom/LuaCustomObjects.cpp custom/LuaCustomObjects.h
     preview/PreviewPresenter.cpp preview/PreviewPresenter.h
     preview/PreviewRenderer.cpp preview/PreviewRenderer.h
     preview/PreviewView.cpp   preview/PreviewView.h
@@ -83,6 +87,7 @@ add_library(destiny_ui STATIC
 add_library(Destiny::ui ALIAS destiny_ui)
 target_include_directories(destiny_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(destiny_ui PUBLIC DESTINY_VERSION_STRING="${PROJECT_VERSION}")
+target_link_libraries(destiny_ui PRIVATE destiny_lua)
 target_link_libraries(destiny_ui PUBLIC Destiny::core Destiny::model Destiny::media Destiny::render Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
     PRIVATE destiny_miniaudio)
 if(WIN32)
@@ -165,4 +170,7 @@ install(FILES
     "${PROJECT_SOURCE_DIR}/resources/licenses/gpl-3.0.txt"
     "${PROJECT_SOURCE_DIR}/resources/licenses/lgpl-2.1.txt"
     DESTINATION licenses)
+install(FILES "${PROJECT_SOURCE_DIR}/third_party/lua/LICENSE.txt" DESTINATION licenses RENAME Lua-LICENSE.txt)
+# Example custom object scripts (カスタムオブジェクト), loaded from "scripts" next to the program.
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/scripts/" DESTINATION scripts FILES_MATCHING PATTERN "*.lua")
 target_compile_definitions(destiny_ui PRIVATE DESTINY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

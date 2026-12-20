@@ -1,5 +1,11 @@
 #include "TimelineCanvas.h"
 
+#include "custom/CustomObjects.h"
+#include "custom/LuaCustomObjects.h"
+
+#include <QDesktopServices>
+#include <QUrl>
+
 #include "destiny/model/Animate.h"
 
 #include "AppSession.h"
@@ -50,6 +56,7 @@ QColor clipColor(ClipKind kind)
     case ClipKind::Image: return {0x5B, 0x4A, 0x78};
     case ClipKind::Text: return {0x78, 0x58, 0x3C};
     case ClipKind::Camera: return {0x2E, 0x6E, 0x72};
+    case ClipKind::Custom: return {0x7A, 0x3E, 0x62};
     }
     return {0x50, 0x50, 0x50};
 }
@@ -62,6 +69,7 @@ IconId clipIcon(ClipKind kind)
     case ClipKind::Image: return IconId::Image;
     case ClipKind::Text: return IconId::Text;
     case ClipKind::Camera: return IconId::Camera;
+    case ClipKind::Custom: return IconId::Effects;
     }
     return IconId::Media;
 }
@@ -663,6 +671,26 @@ void TimelineCanvas::showLaneMenu(const QPoint& globalPos, std::optional<std::si
                        [this, id, frame] { m_controller.addTextClip(id, frame); });
         menu.addAction(makeIcon(IconId::Camera), tr("カメラ制御を追加"), this,
                        [this, id, frame] { m_controller.addCameraClip(id, frame); });
+        QMenu* custom = menu.addMenu(makeIcon(IconId::Effects), tr("カスタムオブジェクトを追加"));
+        custom->setObjectName(QStringLiteral("menu.customObjects"));
+        bool scripts = false;
+        for (const model::EffectInfo* info : generatorCatalog()) {
+            const bool script = info->type.rfind("script.", 0) == 0;
+            if (script && !scripts) {
+                custom->addSeparator(); // the user's Lua scripts after the built-in ones
+                scripts = true;
+            }
+            QAction* a = custom->addAction(QString::fromStdString(info->name));
+            a->setToolTip(QString::fromStdString(info->description));
+            a->setObjectName(QString::fromStdString("custom:" + info->type));
+            const std::string type = info->type;
+            connect(a, &QAction::triggered, this,
+                    [this, id, frame, type] { m_controller.addCustomClip(id, frame, type); });
+        }
+        custom->addSeparator();
+        custom->addAction(tr("スクリプトのフォルダを開く"), this, [] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdU16String(userScriptFolder().u16string())));
+        });
     }
     menu.addSeparator();
     const std::size_t index = track ? *track + 1 : m_session.timeline().tracks.size();

@@ -47,9 +47,9 @@ cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
 cmake --preset windows-msvc-release -DDESTINY_DISTRIBUTION=ON
 cmake --build --preset windows-msvc-release
 cmake --install build\windows-msvc-release --prefix "%CD%\dist\Destiny"
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.28.0 installer\Destiny.iss
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=0.29.0 installer\Destiny.iss
 ```
-`dist\installer\Destiny-0.28.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
+`dist\installer\Destiny-0.29.0-setup-x64.exe` ができる（バージョンは CMakeLists.txt に合わせる）。日本語/英語、デスクトップのショートカット（任意）、
 `.destiny` ファイルの関連付け（任意）、管理者権限なしでのインストール（ユーザーごと）に対応。
 GitHub Actions（`.github/workflows/windows.yml`）でも同じ手順で作り、成果物として保存する。
 **コード署名は未対応**（証明書の購入が必要。署名がないと Windows SmartScreen の警告が出る）。
@@ -88,6 +88,20 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 - UI文字列は `tr()` で囲む（将来の多言語化のため）
 
 ## 4. 開発状況
+
+### 2026-12-20 カスタムオブジェクトと Lua スクリプト 完了（0.29.0、Windows 実機での確認を除く）
+| 項目 | 結果 |
+|---|---|
+| ビルド | ✅ 警告0件（警告=エラーの設定。Lua は第三者のコードなので警告なしでコンパイル） |
+| テスト | ✅ 306/306 成功、GPU の 2 件は環境なしでスキップ（追加 8 件：モデル 3、組み込み 15 種の描画 1、計画・軌跡・カメラ 1、Lua 1、例のスクリプト 1、プロパティ 1） |
+| 互換性 | ✅ 形式 14 以前のファイルは変換なしで開ける。見つからない種類は値を残したまま保存 |
+| AddressSanitizer / UBSan | ✅ モデル・描画の全テストと、カスタムオブジェクト・装飾・合成モード・キーフレームの UI テストで検出なし |
+| ThreadSanitizer | ⚠ カスタムオブジェクトのテストで、Qt の描画が内部で使うスレッドプールの new/delete の誤検出（Qt が計測されていないため）。Destiny のコード同士の競合はなし |
+| 表示確認 | ✅ 15 種と例のスクリプト 2 つの見本、プロパティ |
+| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+
+**制限・未実装**：AviUtl のスクリプト（obj.～）とは互換性がない（Destiny 独自の関数）。スクリプトのヘッダーの変更は再起動で反映
+
 
 ### 2026-12-20 文字の装飾 完了（0.28.0、Windows 実機での確認を除く）
 | 項目 | 結果 |

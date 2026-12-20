@@ -126,6 +126,18 @@ EditResult setTransitionDuration(Timeline& tl, const ClipId& clip, std::int64_t 
 /// A numeric value of the transition (range-checked like effect parameters).
 EditResult setTransitionParam(Timeline& tl, const ClipId& clip, const std::string& key, double value);
 
+// ---- custom objects (カスタムオブジェクト) ----------------------------------------
+/// Sets what draws a custom object: a new generator of `type` (an
+/// EffectTarget::Generator descriptor, e.g. "custom.focusLines" or a script)
+/// with default values. Keyframes of the old generator go with it.
+EditResult setGenerator(Timeline& tl, const ClipId& clip, const std::string& type);
+/// A value of the generator outside keyframes (Number, Integer, Bool, Choice,
+/// Color: range-checked like effect parameters).
+EditResult setGeneratorParam(Timeline& tl, const ClipId& clip, const std::string& key, double value);
+EditResult setGeneratorText(Timeline& tl, const ClipId& clip, const std::string& key, std::string value);
+/// A new custom object of `type` (not inserted), `duration` frames long.
+[[nodiscard]] std::optional<Clip> makeCustomClip(const std::string& type, std::int64_t duration);
+
 // ---- tracks -----------------------------------------------------------------
 EditResult addTrack(Timeline& tl, TrackKind kind, std::size_t index, std::string name,
                     TrackId* created = nullptr);

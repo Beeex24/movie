@@ -119,6 +119,41 @@ bool buildLayer(const PlanSetup& s, const Clip& clip, std::int64_t frame, bool c
         return true;
     }
 
+    if (clip.kind == ClipKind::Custom) {
+        layer.kind = LayerKind::Generated;
+        const std::int64_t local = std::clamp<std::int64_t>(frame - clip.start, 0, clip.duration - 1);
+        if (clip.generator) {
+            layer.generator = effectAt(*clip.generator, static_cast<double>(local));
+        }
+        GeneratorFrame& g = layer.generatorFrame;
+        g.localFrame = local;
+        g.duration = clip.duration;
+        g.fps = rate.rational().toDouble();
+        g.projectWidth = st.width;
+        g.projectHeight = st.height;
+        g.canvasScale = canvasScale;
+        g.canvasWidth = s.canvasWidth;
+        g.canvasHeight = s.canvasHeight;
+        layer.textScaleX = t.scaleX * canvasScale;
+        layer.textScaleY = t.scaleY * canvasScale;
+        layer.rect = centeredRect(layer.centerX, layer.centerY, 0, 0);
+        layer.effectContext.localSeconds = static_cast<double>(local) / g.fps;
+        layer.effectContext.remainingSeconds = static_cast<double>(clip.duration - 1 - local) / g.fps;
+        layer.effectContext.seed = std::hash<Uuid>{}(clip.id);
+        const EffectInfo* info = clip.generator ? findEffectInfo(clip.generator->type) : nullptr;
+        if (info && info->generatorTrail) {
+            // Earlier positions: "length" frames back (the generator's value), at most 600.
+            const auto back = static_cast<std::int64_t>(
+                std::clamp(layer.generator->value("length", 30.0), 1.0, 600.0));
+            const Transform now = transformAt(clip, static_cast<double>(local));
+            for (std::int64_t f = std::max<std::int64_t>(0, local - back); f <= local; ++f) {
+                const Transform p = transformAt(clip, static_cast<double>(f));
+                g.trail.push_back({p.x - now.x, p.y - now.y, p.z - now.z});
+            }
+        }
+        return true;
+    }
+
     const MediaAsset* asset = clip.asset ? lib.find(*clip.asset) : nullptr;
     const bool usable = asset && asset->info && asset->info->video && asset->status == AssetStatus::Ready;
     // Base size: fitted into the project frame, in project pixels.
@@ -196,6 +231,18 @@ FramePlan buildFramePlan(const Project& project, std::int64_t frame, int canvasW
         if (camera && layer.space && cameraTargetOf(timeline, assignment, trackIndex, clip) == CameraTarget::Filmed) {
             layer.space->view = camera->view;
             layer.space->projection = camera->projection;
+        }
+        // Generators that draw through the camera themselves (ランダム小物配置):
+        // they get the placement, the result is drawn flat over the canvas.
+        const EffectInfo* info =
+            layer.generator ? findEffectInfo(layer.generator->type) : nullptr;
+        if (info && info->generatorCamera && layer.space) {
+            layer.generatorFrame.camera = layer.space;
+            layer.space.reset();
+            layer.centerX = canvasWidth / 2.0;
+            layer.centerY = canvasHeight / 2.0;
+            layer.rotation = 0.0;
+            layer.rect = centeredRect(layer.centerX, layer.centerY, 0, 0);
         }
     };
 
@@ -542,7 +589,8 @@ void compositePremultiplied(RgbaImage& canvas, const RgbaImage& picture)
 namespace {
 void setDraftLayer(Layer& layer, bool draft)
 {
-    layer.effectContext.draft = draft && !layer.effects.empty(); // no effects: plans stay equal
+    // No effects (and not generated): plans stay equal.
+    layer.effectContext.draft = draft && (!layer.effects.empty() || layer.kind == LayerKind::Generated);
     for (Layer& from : layer.transitionFrom) {
         setDraftLayer(from, draft);
     }

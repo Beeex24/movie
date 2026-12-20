@@ -79,6 +79,7 @@ bool EffectInfo::appliesTo(ClipKind kind) const
     case EffectTarget::Audio: return kind == ClipKind::Audio;
     case EffectTarget::Visual: return isVisual(kind);
     case EffectTarget::Transition: return false; // not an effect-chain effect (see Clip::transitionIn)
+    case EffectTarget::Generator: return false;  // not an effect-chain effect (see Clip::generator)
     }
     return false;
 }

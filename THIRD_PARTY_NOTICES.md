@@ -32,6 +32,18 @@ Destiny は次のソフトウェアを利用しています。各ライセンス
 - ライセンス：Unlicense（パブリックドメイン相当）または MIT No Attribution を選択可。Destiny は MIT-0 として利用
 - Copyright 2025 David Reid（表記の義務はありませんが、記録として掲載します）
 
+## Lua 5.4.7
+- 用途：カスタムオブジェクトのスクリプト（third_party/lua にソースを同梱し、静的リンク）
+- ライセンス：MIT License。全文は licenses/Lua-LICENSE.txt
+- Copyright (C) 1994-2024 Lua.org, PUC-Rio.
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to the following conditions:
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+  the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
 ## アイコン
 - すべて Destiny のために作成したもの（コードで描画）。外部の素材は使っていません。
 

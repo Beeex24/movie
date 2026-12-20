@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(Destiny
-    VERSION 0.28.0
+    VERSION 0.29.0
     DESCRIPTION "Object-based multitrack video editor for Windows"
     LANGUAGES CXX)
 
@@ -54,6 +54,7 @@ include(Miniaudio)
 # ---------------------------------------------------------------------------
 # Modules
 # ---------------------------------------------------------------------------
+add_subdirectory(third_party/lua)
 add_subdirectory(src)
 
 if(DESTINY_BUILD_TESTS)

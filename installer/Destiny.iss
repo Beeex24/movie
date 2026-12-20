@@ -1,7 +1,7 @@
 ; Inno Setup 6 script for the Windows installer of Destiny.
 ;
 ; Build (after `cmake --install build/windows-msvc-release --prefix <absolute path>\dist\Destiny`):
-;   iscc /DAppVersion=0.28.0 installer\Destiny.iss
+;   iscc /DAppVersion=0.29.0 installer\Destiny.iss
 ; Output: dist\installer\Destiny-<version>-setup-x64.exe
 ;
 ; Inno Setup is free, also for commercial use (Inno Setup License). Only its

@@ -887,6 +887,9 @@ EditResult validateTimeline(const Timeline& tl)
             for (const auto& e : c.effects) {
                 keysOk = keysOk && validKeys(e.animations);
             }
+            if (c.generator) {
+                keysOk = keysOk && validKeys(c.generator->animations);
+            }
             if (!keysOk) {
                 return EditResult::failure("キーフレームの並びか値が不正です");
             }
@@ -910,7 +913,17 @@ EditResult validateTimeline(const Timeline& tl)
                     return EditResult::failure("シーンチェンジにエフェクトが設定されています");
                 }
             }
+            if (c.generator) {
+                const EffectInfo* info = findEffectInfo(c.generator->type);
+                if (c.kind != ClipKind::Custom || c.generator->id.isNull() ||
+                    (info && info->target != EffectTarget::Generator)) {
+                    return EditResult::failure("カスタムオブジェクトの設定が不正です");
+                }
+            }
             std::unordered_set<EffectId> effectIds;
+            if (c.generator) {
+                effectIds.insert(c.generator->id);
+            }
             for (const auto& e : c.effects) {
                 if (e.id.isNull() || !effectIds.insert(e.id).second) {
                     return EditResult::failure("エフェクトIDが重複しているか空です");

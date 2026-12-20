@@ -17,6 +17,7 @@
 | Catch2 v3 | BSL-1.0 | テスト | ❌ | テストのみ |
 | アイコン | 自作（コード描画） | UI | ✅ | 外部素材なし |
 | nlohmann/json 3.11 | MIT | プロジェクトの JSON 保存 | ✅ ヘッダのみ | Phase 3で導入。著作権表示を同梱する。Windows では GitHub のリリースを SHA256 で検証して取得 |
+| Lua 5.4.7 | MIT | カスタムオブジェクトのスクリプト | ✅ 静的リンク（ソース同梱） | 0.29.0 で導入。third_party/lua に lua.org のソース（GitHub の lua/lua v5.4.7）からライブラリ部分のみを同梱。C++ としてコンパイル（エラーは C++ 例外）。著作権表示を licenses/Lua-LICENSE.txt と THIRD_PARTY_NOTICES.md で同梱 |
 | miniaudio 0.11.21 | Unlicense または MIT-0（どちらか選択） | 音声出力（WASAPI 等） | ✅ 静的リンク（ヘッダのみ） | Phase 6で導入。著作権表示は不要だが、帰属を記録として同梱する。ビルド時に GitHub から SHA256 を検証して取得。Qt Multimedia は Qt 6.8 で FFmpeg を同梱しており、本体の FFmpeg DLL と名前が衝突する恐れがあるため使わない |
 | Inno Setup 6 | Inno Setup License（商用利用可） | インストーラの作成 | ✅ セットアップ用の小さな実行部分のみ | Phase 10で導入。ビルド時のツール（CI で choco からインストール） |
 | （候補）Qt Advanced Docking System | LGPL-2.1 | ドッキング | ✅ DLL | Phase 1で必要性を判断 |

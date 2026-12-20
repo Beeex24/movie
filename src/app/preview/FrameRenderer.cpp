@@ -1,5 +1,7 @@
 #include "FrameRenderer.h"
 
+#include "custom/CustomObjects.h"
+
 #include "LayerRasterizer.h"
 
 #include "destiny/media/VideoDecoder.h"
@@ -33,6 +35,8 @@ struct FrameRenderer::EffectEntry {
     bool analyzing = false;
     std::vector<model::Effect> effects;
     render::EffectContext context;
+    std::optional<model::Effect> generator;
+    render::GeneratorFrame generatorFrame;
 
     render::EffectedImage image;
     std::size_t bytes = 0;
@@ -43,7 +47,8 @@ struct FrameRenderer::EffectEntry {
         return kind == l.kind && asset == l.asset && path == p && sourceTime == l.sourceTime &&
                width == l.rect.width && height == l.rect.height && text == l.text && textStyle == l.textStyle &&
                textScaleX == l.textScaleX && textScaleY == l.textScaleY && analyzing == l.analyzing &&
-               context == l.effectContext && effects == l.effects;
+               context == l.effectContext && effects == l.effects && generator == l.generator &&
+               generatorFrame == l.generatorFrame;
     }
 };
 
@@ -106,7 +111,7 @@ const RgbaImage& FrameRenderer::text(const render::Layer& l)
                   s.outline, s.outlineColor, s.outlineWidth, s.shadow, s.shadowColor, s.shadowOffsetX,
                   s.shadowOffsetY, s.shadowBlur, s.background, s.backgroundColor, s.backgroundPadding, l.textScaleX,
                   l.textScaleY);
-    const std::string key = "T|" + l.text + "|" + s.fontFamily + nums;
+    const std::string key = "T|" + l.text + "|" + s.fontFamily + nums + (s.fill ? "|f" : "|h");
     return cached(key, [&] { return rasterizeText(l.text, s, l.textScaleX, l.textScaleY); });
 }
 
@@ -157,6 +162,8 @@ void FrameRenderer::storeEffected(const render::Layer& layer, const std::filesys
     e->analyzing = layer.analyzing;
     e->effects = layer.effects;
     e->context = layer.effectContext;
+    e->generator = layer.generator;
+    e->generatorFrame = layer.generatorFrame;
     e->image = std::move(image);
     e->bytes = bytes;
     e->lastUse = ++m_effectClock;
@@ -192,6 +199,7 @@ RgbaImage FrameRenderer::render(const render::FramePlan& plan, const AssetPaths&
     auto imageOf = [&](const render::Layer& layer) -> std::optional<RgbaImage> {
         switch (layer.kind) {
         case render::LayerKind::Text: return text(layer);
+        case render::LayerKind::Generated: return generateLayer(layer);
         case render::LayerKind::Placeholder:
             return placeholder(layer.text, layer.analyzing, layer.rect.width, layer.rect.height);
         case render::LayerKind::Picture: {

@@ -6,6 +6,7 @@
 #include "destiny/render/Space3D.h"
 
 #include <cstdint>
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,6 +26,30 @@ enum class LayerKind {
     Picture,     ///< a frame of a video / an image (decoded by the renderer)
     Text,        ///< rasterized by the renderer
     Placeholder, ///< media missing or not analysed yet
+    Generated,   ///< カスタムオブジェクト: drawn by its generator (the renderer looks it up by type)
+};
+
+/// What a custom object's generator knows besides its values.
+struct GeneratorFrame {
+    std::int64_t localFrame = 0;   ///< frames since the object's first frame
+    std::int64_t duration = 1;     ///< the object's length in frames
+    double fps = 30.0;
+    int projectWidth = 1920;       ///< project pixels
+    int projectHeight = 1080;
+    double canvasScale = 1.0;      ///< canvas pixels per project pixel
+    int canvasWidth = 1920;        ///< canvas pixels
+    int canvasHeight = 1080;
+    /// ライン(移動軌跡): the object's earlier positions relative to now
+    /// (project pixels, x y z, oldest first, now last). Only for generators
+    /// that ask for it (EffectInfo::generatorTrail).
+    std::vector<std::array<double, 3>> trail;
+    /// ランダム小物配置(カメラ制御): the generator draws through this camera
+    /// onto a picture the size of the canvas (EffectInfo::generatorCamera on
+    /// an extended object filmed by a camera). The layer is then drawn flat
+    /// at the canvas centre.
+    std::optional<Placement3D> camera;
+
+    friend bool operator==(const GeneratorFrame&, const GeneratorFrame&) = default;
 };
 
 /// One visual object to draw at a given frame.
@@ -71,6 +96,11 @@ struct Layer {
     /// Text 自動スクロール: 0 at the object's first frame, 1 at its last; the
     /// renderer moves the text from below the frame to above it.
     std::optional<double> scrollProgress;
+    /// Generated layers: the generator with its values at this frame (no
+    /// keyframes left), and what it needs to know. Drawn at textScaleX/Y
+    /// (object scale x canvas scale) like text.
+    std::optional<model::Effect> generator;
+    GeneratorFrame generatorFrame;
 
     friend bool operator==(const Layer&, const Layer&) = default;
 };

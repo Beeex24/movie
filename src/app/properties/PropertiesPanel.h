@@ -25,6 +25,7 @@ class QToolButton;
 
 namespace destiny::ui {
 class CameraProperties;
+class CustomObjectProperties;
 }
 
 namespace destiny::ui {
@@ -85,6 +86,7 @@ private:
     QLabel* m_timingInfo = nullptr;
 
     CameraProperties* m_camera = nullptr;
+    CustomObjectProperties* m_custom = nullptr;
     QGroupBox* m_transform = nullptr;
     QDoubleSpinBox* m_x = nullptr;
     QDoubleSpinBox* m_y = nullptr;

@@ -132,6 +132,73 @@ EditResult setTransitionDuration(Timeline& tl, const ClipId& clip, std::int64_t 
     });
 }
 
+EditResult setGenerator(Timeline& tl, const ClipId& clip, const std::string& type)
+{
+    const EffectInfo* info = findEffectInfo(type);
+    if (!info || info->target != EffectTarget::Generator) {
+        return EditResult::failure("不明なカスタムオブジェクトです");
+    }
+    return onChain(tl, clip, [&](Clip& c) {
+        if (c.kind != ClipKind::Custom) {
+            return EditResult::failure("カスタムオブジェクトではありません");
+        }
+        // An object still named after its old kind takes the new kind's name.
+        const EffectInfo* old = c.generator ? findEffectInfo(c.generator->type) : nullptr;
+        if (c.name.empty() || (old && c.name == old->name)) {
+            c.name = info->name;
+        }
+        c.generator = makeEffect(*info);
+        return EditResult::success();
+    });
+}
+
+namespace {
+
+template <typename F>
+EditResult onGenerator(Timeline& tl, const ClipId& clip, F&& change)
+{
+    return onChain(tl, clip, [&](Clip& c) {
+        if (c.kind != ClipKind::Custom || !c.generator) {
+            return EditResult::failure("カスタムオブジェクトではありません");
+        }
+        // The same checks as effect parameters (one-element chain).
+        std::vector<Effect> one{*c.generator};
+        if (auto r = change(one); !r) {
+            return r;
+        }
+        c.generator = std::move(one[0]);
+        return EditResult::success();
+    });
+}
+
+} // namespace
+
+EditResult setGeneratorParam(Timeline& tl, const ClipId& clip, const std::string& key, double value)
+{
+    return onGenerator(tl, clip, [&](std::vector<Effect>& one) { return chain::setParam(one, one[0].id, key, value); });
+}
+
+EditResult setGeneratorText(Timeline& tl, const ClipId& clip, const std::string& key, std::string value)
+{
+    return onGenerator(tl, clip,
+                       [&](std::vector<Effect>& one) { return chain::setText(one, one[0].id, key, std::move(value)); });
+}
+
+std::optional<Clip> makeCustomClip(const std::string& type, std::int64_t duration)
+{
+    const EffectInfo* info = findEffectInfo(type);
+    if (!info || info->target != EffectTarget::Generator || duration < 1) {
+        return std::nullopt;
+    }
+    Clip c;
+    c.id = Uuid::generate();
+    c.kind = ClipKind::Custom;
+    c.name = info->name;
+    c.duration = duration;
+    c.generator = makeEffect(*info);
+    return c;
+}
+
 EditResult setTransitionParam(Timeline& tl, const ClipId& clip, const std::string& key, double value)
 {
     return onChain(tl, clip, [&](Clip& c) {
