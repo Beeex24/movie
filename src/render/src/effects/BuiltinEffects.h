@@ -65,6 +65,7 @@ bool fullyMixed(const model::Effect& e);
 EffectDefinition defineColorCorrection();
 EffectDefinition defineGaussianBlur();
 EffectDefinition defineSharpen();
+EffectDefinition definePartialBlur();
 EffectDefinition defineCrop();
 EffectDefinition defineScale();
 EffectDefinition defineRotate();

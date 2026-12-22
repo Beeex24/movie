@@ -162,6 +162,7 @@ void registerBuiltinEffects()
             builtin::defineMotionBlur(),
             builtin::defineLensBlur(),
             builtin::defineDirectionalBlur(),
+            builtin::definePartialBlur(),
             builtin::defineSharpen(),
             builtin::defineEdge(),
             builtin::defineRaster(),

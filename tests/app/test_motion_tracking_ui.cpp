@@ -7,13 +7,19 @@
 #include "media/MediaImportController.h"
 #include "media/Paths.h"
 #include "timeline/TimelineController.h"
+#include "preview/FrameRenderer.h"
 #include "tracking/MotionTrackingDialog.h"
 
+#include "destiny/render/FramePlan.h"
+
 #include "destiny/model/Animate.h"
+#include "destiny/model/EffectChain.h"
+#include "destiny/model/EffectRegistry.h"
 #include "destiny/model/TimelineEdit.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QPainter>
 #include <QSpinBox>
 
 #include <catch2/catch_approx.hpp>
@@ -97,6 +103,19 @@ TEST_CASE("tracking a video in the tracking window and applying it", "[tracking-
     s.undo();
     CHECK_FALSE(model::animationOf(*s.timeline().findClip(text), model::param::kX));
 
+    // Onto the centre of a 部分ぼかし on the video itself (hiding a moving face).
+    const model::Effect blur = model::makeEffect(*model::findEffectInfo(model::effect_type::kPartialBlur));
+    REQUIRE(s.editTimeline(QStringLiteral("fx"), [&](model::Timeline& tl) { return model::edit::addEffect(tl, video, blur, 0); }));
+    const auto blurId = s.timeline().findClip(video)->effects[0].id;
+    REQUIRE(dialog.applyToEffectPoint(blurId, "center", false));
+    const model::Clip* v = s.timeline().findClip(video);
+    const std::string cx = model::param::effect(blurId, "center.x"), cy = model::param::effect(blurId, "center.y");
+    // The 320x240 video fills 1440x1080: (80, 70) -> (-360, -225); 2 / 1 px per frame -> 9 / 4.5.
+    CHECK(model::valueAt(*v, cx, 0) == Approx(-360.0).margin(2.0));
+    CHECK(model::valueAt(*v, cy, 0) == Approx(-225.0).margin(2.0));
+    CHECK(model::valueAt(*v, cx, 30) == Approx(-360.0 + 30 * 9.0).margin(4.5));
+    CHECK(model::valueAt(*v, cy, 30) == Approx(-225.0 + 30 * 4.5).margin(4.5));
+
     // Backward from the middle, after placing a new point there.
     dialog.showFrame(40);
     dialog.placePoint(160, 110);
@@ -128,4 +147,66 @@ TEST_CASE("visual check of motion tracking", "[.][visual]")
     dialog.showFrame(35);
     QApplication::processEvents();
     REQUIRE(dialog.grab().save(out + QStringLiteral("/tracking_dialog.png")));
+}
+
+TEST_CASE("visual check of partial blur following a tracked feature", "[.][visual]")
+{
+    const QString out = qEnvironmentVariable("DESTINY_VISUAL_DIR");
+    if (out.isEmpty()) {
+        SKIP("DESTINY_VISUAL_DIR not set");
+    }
+    DESTINY_REQUIRE_MEDIA(mediaPath("tracking.mp4"));
+    AppSession s;
+    const auto video = placeTrackingVideo(s);
+    // Mosaic (top) and blur (bottom) rows, both following the square.
+    std::vector<QImage> rows;
+    for (int method : {1, 0}) {
+        if (!s.timeline().findClip(video)->effects.empty()) {
+            const auto old = s.timeline().findClip(video)->effects[0].id;
+            REQUIRE(s.editTimeline(QStringLiteral("rm"), [&](model::Timeline& tl) { return model::edit::removeEffect(tl, video, old); }));
+        }
+        model::Effect blur = model::makeEffect(*model::findEffectInfo(model::effect_type::kPartialBlur));
+        blur.params["method"] = method;
+        blur.params["shape"] = method == 1 ? 1 : 0;
+        blur.params["width"] = 320;
+        blur.params["height"] = 320;
+        blur.params["strength"] = method == 1 ? 70 : 60;
+        blur.params["feather"] = method == 1 ? 0 : 40;
+        REQUIRE(s.editTimeline(QStringLiteral("fx"), [&](model::Timeline& tl) { return model::edit::addEffect(tl, video, blur, 0); }));
+        MotionTrackingDialog dialog(s, video);
+        dialog.findChild<QSpinBox*>(QStringLiteral("tracking.pattern"))->setValue(48);
+        dialog.findChild<QSpinBox*>(QStringLiteral("tracking.search"))->setValue(80);
+        if (s.timeline().findClip(video)->motionTracks.empty()) {
+            dialog.showFrame(0);
+            dialog.placePoint(80, 70);
+            REQUIRE(dialog.startTracking(true));
+            dialog.waitForTracking();
+        }
+        REQUIRE(dialog.applyToEffectPoint(s.timeline().findClip(video)->effects[0].id, "center", false));
+        AssetPaths paths;
+        for (const auto& a : s.library().assets()) {
+            paths[a.id] = a.path;
+        }
+        FrameRenderer renderer;
+        QImage row(3 * 480, 270, QImage::Format_RGB32);
+        QPainter p(&row);
+        int i = 0;
+        for (std::int64_t f : {0, 30, 59}) {
+            const auto plan = render::buildFramePlan(s.project(), f, 480, 270);
+            const RgbaImage img = renderer.render(plan, paths);
+            p.drawImage(i++ * 480, 0, QImage(img.pixels.data(), img.width, img.height, img.width * 4, QImage::Format_RGBA8888));
+        }
+        p.end();
+        rows.push_back(row);
+    }
+    QImage sheet(3 * 480, 2 * 270 + 30, QImage::Format_RGB32);
+    sheet.fill(QColor(24, 24, 28));
+    QPainter p(&sheet);
+    p.drawImage(0, 0, rows[0]);
+    p.drawImage(0, 270, rows[1]);
+    p.setPen(Qt::white);
+    p.drawText(QRect(0, 540, 3 * 480, 30), Qt::AlignCenter,
+               QStringLiteral("部分ぼかし（上：四角形・モザイク／下：円・ぼかし・境界のぼかし）をトラッキングで追従　フレーム 0 / 30 / 59"));
+    p.end();
+    REQUIRE(sheet.save(out + QStringLiteral("/partial_blur_tracking.png")));
 }

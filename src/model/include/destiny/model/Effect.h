@@ -168,6 +168,7 @@ namespace effect_type {
 inline constexpr const char* kColor = "destiny.color";
 inline constexpr const char* kBlur = "destiny.blur";
 inline constexpr const char* kSharpen = "destiny.sharpen";
+inline constexpr const char* kPartialBlur = "destiny.partialblur";
 inline constexpr const char* kCrop = "destiny.crop";
 inline constexpr const char* kScale = "destiny.scale";
 inline constexpr const char* kRotate = "destiny.rotate";

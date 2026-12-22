@@ -74,4 +74,14 @@ struct TrackKey {
                                                   const model::MotionTrack& track, const model::Clip& target,
                                                   bool keepOffset, std::string* error = nullptr);
 
+/// The value of a point parameter of an effect on the tracked video itself
+/// (e.g. 部分ぼかし's centre) at every tracked frame: object pixels from the
+/// picture's centre, so it follows the feature wherever the video is placed.
+/// `keepOffset`: keeps the point's current offset from the feature at the
+/// first tracked frame. `frame` of the keys is the video's local frame.
+[[nodiscard]] std::vector<TrackKey> trackToEffectPoint(const model::Project& project, const model::Clip& video,
+                                                       const model::MotionTrack& track, const Uuid& effect,
+                                                       const std::string& key, bool keepOffset,
+                                                       std::string* error = nullptr);
+
 } // namespace destiny::render

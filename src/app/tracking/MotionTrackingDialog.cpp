@@ -8,6 +8,7 @@
 
 #include "destiny/media/VideoDecoder.h"
 #include "destiny/model/Animate.h"
+#include "destiny/model/EffectRegistry.h"
 #include "destiny/model/TimelineEdit.h"
 #include "destiny/render/MotionTracker.h"
 
@@ -178,7 +179,12 @@ MotionTrackingDialog::MotionTrackingDialog(AppSession& session, ClipId clip, QWi
     });
     connect(m_apply, &QPushButton::clicked, this, [this] {
         const QString chosen = m_target->currentData().toString();
-        if (const auto target = Uuid::parse(chosen.toStdString())) {
+        if (chosen.startsWith(QStringLiteral("effect:"))) {
+            const QStringList parts = chosen.split(QLatin1Char(':'));
+            if (const auto effect = parts.size() == 3 ? Uuid::parse(parts[1].toStdString()) : std::nullopt) {
+                applyToEffectPoint(*effect, parts[2].toStdString(), m_keepOffset->isChecked());
+            }
+        } else if (const auto target = Uuid::parse(chosen.toStdString())) {
             applyTo(*target, m_keepOffset->isChecked());
         }
     });
@@ -258,6 +264,23 @@ void MotionTrackingDialog::reloadTracks()
     const QString previous = m_target->currentData().toString();
     const QSignalBlocker b(m_target);
     m_target->clear();
+    // Points of effects on this video (e.g. 部分ぼかし's centre): they follow the feature in the picture.
+    if (c) {
+        for (const Effect& e : c->effects) {
+            const EffectInfo* info = findEffectInfo(e.type);
+            if (!info) {
+                continue;
+            }
+            for (const EffectParamInfo& p : info->params) {
+                if (p.type == EffectParamType::Point && p.previewHandle &&
+                    p.handleOrigin == EffectParamInfo::HandleOrigin::ImageCenter) {
+                    m_target->addItem(tr("この動画：%1（%2）").arg(QString::fromStdString(info->name), QString::fromStdString(p.label)),
+                                      QStringLiteral("effect:%1:%2").arg(QString::fromStdString(e.id.toString()),
+                                                                         QString::fromStdString(p.key)));
+                }
+            }
+        }
+    }
     for (const Track& t : m_session.timeline().tracks) {
         for (const Clip& other : t.clips) {
             if (other.id != m_clipId && isVisual(other.kind)) {
@@ -471,6 +494,39 @@ bool MotionTrackingDialog::applyTo(const ClipId& target, bool keepOffset)
         return false;
     }
     setStatus(tr("「%1」の位置に %2 フレーム分のキーフレームを打ちました").arg(objectDisplayName(*t)).arg(keys.size()));
+    return true;
+}
+
+bool MotionTrackingDialog::applyToEffectPoint(const Uuid& effect, const std::string& key, bool keepOffset)
+{
+    const Clip* video = clip();
+    if (!video) {
+        return false;
+    }
+    std::string error;
+    const auto keys = render::trackToEffectPoint(m_session.project(), *video, m_track, effect, key, keepOffset, &error);
+    if (keys.empty()) {
+        setStatus(tr("適用できません：%1").arg(QString::fromStdString(error)), true);
+        return false;
+    }
+    const ClipId id = m_clipId;
+    const auto r = m_session.editTimeline(tr("トラッキングの適用"), [&](Timeline& tl) {
+        for (const render::TrackKey& k : keys) {
+            for (const auto& [axis, value] : {std::pair{".x", k.x}, std::pair{".y", k.y}}) {
+                if (auto e = edit::setKeyframe(tl, id, param::effect(effect, key + axis),
+                                               Keyframe{k.frame, std::round(value * 100.0) / 100.0, Interpolation::Linear});
+                    !e) {
+                    return e;
+                }
+            }
+        }
+        return EditResult::success();
+    });
+    if (!r) {
+        setStatus(tr("適用できません：%1").arg(QString::fromStdString(r.error)), true);
+        return false;
+    }
+    setStatus(tr("エフェクトの点に %1 フレーム分のキーフレームを打ちました").arg(keys.size()));
     return true;
 }
 

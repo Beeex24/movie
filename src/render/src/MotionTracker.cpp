@@ -1,5 +1,7 @@
 #include "destiny/render/MotionTracker.h"
 
+#include "destiny/model/Animate.h"
+#include "destiny/model/EffectRegistry.h"
 #include "destiny/render/FramePlan.h"
 #include "destiny/render/Parallel.h"
 #include "destiny/render/Placement.h"
@@ -249,6 +251,50 @@ std::vector<TrackKey> trackToTarget(const Project& project, const Clip& source, 
     }
     if (out.empty()) {
         return fail("追跡した点が適用先の時間に重なっていません");
+    }
+    return out;
+}
+
+std::vector<TrackKey> trackToEffectPoint(const Project& project, const Clip& video, const MotionTrack& track,
+                                         const Uuid& effect, const std::string& key, bool keepOffset,
+                                         std::string* error)
+{
+    auto fail = [&](const char* message) {
+        if (error) {
+            *error = message;
+        }
+        return std::vector<TrackKey>{};
+    };
+    const auto it = std::find_if(video.effects.begin(), video.effects.end(), [&](const Effect& e) { return e.id == effect; });
+    if (it == video.effects.end()) {
+        return fail("エフェクトが見つかりません");
+    }
+    const auto base = pictureBaseSize(project, video);
+    const MediaAsset* asset = video.asset ? project.assets().find(*video.asset) : nullptr;
+    if (!base || !asset || !asset->info || !asset->info->video || asset->info->video->displayWidth() <= 0 ||
+        asset->info->video->displayHeight() <= 0) {
+        return fail("動画の大きさがわかりません（素材を確認してください）");
+    }
+    const double srcW = asset->info->video->displayWidth(), srcH = asset->info->video->displayHeight();
+    std::vector<TrackKey> out;
+    std::optional<std::array<double, 2>> offset;
+    for (const auto& [f, p] : track.points) {
+        if (f < 0 || f >= video.duration) {
+            continue;
+        }
+        // Effect points are in the object's own pixels (at scale 100%) from the picture's centre.
+        double x = (p.x / srcW - 0.5) * base->width, y = (p.y / srcH - 0.5) * base->height;
+        if (!offset) {
+            offset = std::array<double, 2>{0, 0};
+            if (keepOffset) {
+                const Effect now = effectAt(*it, static_cast<double>(f));
+                *offset = {now.value(key + ".x") - x, now.value(key + ".y") - y};
+            }
+        }
+        out.push_back({f, x + (*offset)[0], y + (*offset)[1]});
+    }
+    if (out.empty()) {
+        return fail("追跡した点がありません");
     }
     return out;
 }

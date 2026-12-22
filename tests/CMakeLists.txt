@@ -77,6 +77,7 @@ add_executable(destiny_render_tests
     render/test_phase2_effects.cpp
     render/test_phase3_render.cpp
     render/test_motion_tracking.cpp
+    render/test_partial_blur.cpp
     support/RegisterEffects.cpp
 )
 target_link_libraries(destiny_render_tests PRIVATE Destiny::render Catch2::Catch2WithMain)

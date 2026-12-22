@@ -45,6 +45,7 @@ add_library(destiny_render STATIC
     src/MotionTracker.cpp
     src/ShapeGeometry.cpp
     src/effects/WarpCommon.cpp
+    src/effects/PartialBlur.cpp
     src/effects/WarpEffects.cpp
     src/effects/OpticsEffects.cpp
     src/effects/FractalNoise.cpp

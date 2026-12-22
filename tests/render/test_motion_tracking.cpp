@@ -2,6 +2,8 @@
 // synthetic frames, mapping to the screen, applying to another object).
 
 #include "destiny/model/Animate.h"
+#include "destiny/model/EffectRegistry.h"
+#include "destiny/render/EffectDefinition.h"
 #include "destiny/model/TimelineEdit.h"
 #include "destiny/render/Effects.h"
 #include "destiny/render/MotionTracker.h"
@@ -162,6 +164,22 @@ TEST_CASE("tracked points on screen and applied to another object", "[tracking]"
     keys = trackToTarget(p, *tl.findClip(video.id), track, *tl.findClip(text.id), false);
     CHECK(keys[0].x == Approx(0.0).margin(1e-9)); // screen (45, 0) is (0, -45) in a parent turned 90°
     CHECK(keys[0].y == Approx(-45.0));
+    // A point of an effect on the video itself (部分ぼかし's centre): object pixels from the
+    // picture's centre, wherever the video is placed.
+    REQUIRE(edit::setTransform(tl, video.id, vt)); // moved, scaled, turned: no difference
+    registerBuiltinEffects();
+    const Effect blur = makeEffect(*findEffectInfo(effect_type::kPartialBlur));
+    REQUIRE(edit::addEffect(tl, video.id, blur, 0));
+    const Uuid blurId = tl.findClip(video.id)->effects[0].id;
+    auto pkeys = trackToEffectPoint(p, *tl.findClip(video.id), track, blurId, "center", false, &error);
+    REQUIRE(pkeys.size() == 3);
+    CHECK(pkeys[0].frame == 0);
+    CHECK(pkeys[0].x == Approx(0.0).margin(1e-9));
+    CHECK(pkeys[1].x == Approx(45.0)); // 10 video px x 4.5
+    CHECK(pkeys[2].y == Approx(45.0));
+    pkeys = trackToEffectPoint(p, *tl.findClip(video.id), track, blurId, "center", true);
+    CHECK(pkeys[0].x == Approx(0.0).margin(1e-9)); // its current centre (0, 0) is on the feature
+    CHECK(trackToEffectPoint(p, *tl.findClip(video.id), track, Uuid::generate(), "center", false).empty());
     // Not to itself; nothing in common in time.
     CHECK(trackToTarget(p, *tl.findClip(video.id), track, *tl.findClip(video.id), true, &error).empty());
     CHECK_FALSE(error.empty());

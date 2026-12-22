@@ -47,6 +47,8 @@ public:
     [[nodiscard]] bool tracking() const noexcept { return static_cast<bool>(m_job); }
     void waitForTracking(); ///< blocks until the job ends, then takes its result
     bool applyTo(const model::ClipId& target, bool keepOffset);
+    /// Applies to a point of an effect on this video (e.g. 部分ぼかし's centre).
+    bool applyToEffectPoint(const Uuid& effect, const std::string& key, bool keepOffset);
     [[nodiscard]] QString status() const;
     [[nodiscard]] std::optional<model::MotionTrack> currentTrack() const;
 
