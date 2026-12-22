@@ -97,7 +97,7 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 | 互換性 | ✅ 保存形式は変更なし（v18）。既存のエフェクトの結果は変わらない |
 | AddressSanitizer / UBSan | ✅ 部分ぼかし・追跡・エフェクト全般のテストで検出なし |
 | 表示確認 | ✅ テスト動画の動く四角をモザイク／ぼかしで隠し続ける 3 フレーム |
-| Windows | ⚠ 未確認（GitHub Actions でのビルド・テストの結果は下に追記） |
+| Windows | ✅ GitHub Actions（MSVC）でビルド・全テスト・パッケージ・インストーラ成功。⚠ 実機での操作は未確認 |
 
 
 ### 2026-12-20 追加開発 Phase 4（モーショントラッキングのみ）完了（0.34.0、Windows 実機での確認を除く）
