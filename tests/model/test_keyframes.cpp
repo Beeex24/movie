@@ -54,7 +54,7 @@ struct Fixture {
 TEST_CASE("interpolation curves", "[keyframes]")
 {
     for (Interpolation i : {Interpolation::Linear, Interpolation::EaseIn, Interpolation::EaseOut,
-                            Interpolation::EaseInOut}) {
+                            Interpolation::EaseInOut, Interpolation::Curve}) {
         INFO(toString(i));
         CHECK(ease(i, 0.0) == 0.0);
         CHECK(near(ease(i, 1.0), 1.0));
@@ -261,4 +261,109 @@ TEST_CASE("keyframes are saved and loaded", "[keyframes][serializer]")
     const auto h = curve.find("\"hold\"");
     curve.replace(h, 6, "\"wobble\"");
     CHECK_FALSE(parseProject(curve, {}).data);
+}
+
+TEST_CASE("curve interpolation passes through every key smoothly", "[keyframes]")
+{
+    Animation a;
+    a.set({0, 0.0, Interpolation::Curve});
+    a.set({10, 100.0, Interpolation::Curve});
+    a.set({20, 0.0, Interpolation::Curve});
+    CHECK(a.valueAt(0) == 0.0);
+    CHECK(near(a.valueAt(10), 100.0));
+    CHECK(a.valueAt(20) == 0.0);
+    // Rounded peak: before the middle key the curve is above the straight line.
+    CHECK(a.valueAt(8) > 80.0);
+    // Continuous slope at the middle key (no corner like Linear).
+    const double left = a.valueAt(10) - a.valueAt(9.9);
+    const double right = a.valueAt(10.1) - a.valueAt(10);
+    CHECK(std::abs(left - right) < 0.5);
+    // Two keys only: a straight line.
+    Animation two;
+    two.set({0, 0.0, Interpolation::Curve});
+    two.set({10, 100.0, Interpolation::Curve});
+    CHECK(near(two.valueAt(5), 50.0));
+    CHECK(interpolationFromString("curve") == Interpolation::Curve);
+}
+
+TEST_CASE("X and Y are keyed together as the position", "[keyframes]")
+{
+    Fixture f;
+    REQUIRE(edit::setValueAt(f.tl, f.video, param::kY, 0, 40.0)); // plain value, no keys yet
+    // A key on X alone makes Y keyed too, holding its value: no jump.
+    REQUIRE(edit::setKeyframe(f.tl, f.video, param::kX, {0, 0.0, Interpolation::EaseOut}));
+    const Animation* y = animationOf(f.clip(f.video), param::kY);
+    REQUIRE(y);
+    REQUIRE(y->find(0));
+    CHECK(y->find(0)->value == 40.0);
+    CHECK(y->find(0)->interp == Interpolation::EaseOut);
+
+    // Dragging the object at another frame (both values change) gives one point.
+    Transform t = transformAt(f.clip(f.video), 50);
+    t.x = 300;
+    t.y = -60;
+    REQUIRE(edit::applyTransformAt(f.tl, f.video, 50, t));
+    CHECK(positionKeyFrames(f.clip(f.video)) == std::vector<std::int64_t>{0, 50});
+    CHECK(f.clip(f.video).transform.y == 40.0); // the plain value is not used any more
+
+    // Changing only X at a new frame keys Y there too, with the value it has there.
+    const double yAt25 = valueAt(f.clip(f.video), param::kY, 25);
+    REQUIRE(edit::setValueAt(f.tl, f.video, param::kX, 25, 10.0));
+    REQUIRE(animationOf(f.clip(f.video), param::kY)->find(25));
+    CHECK(near(animationOf(f.clip(f.video), param::kY)->find(25)->value, yAt25));
+
+    // Curve and removal apply to both.
+    REQUIRE(edit::setKeyframeInterpolation(f.tl, f.video, param::kY, 25, Interpolation::Curve));
+    CHECK(animationOf(f.clip(f.video), param::kX)->find(25)->interp == Interpolation::Curve);
+    REQUIRE(edit::removeKeyframe(f.tl, f.video, param::kX, 25));
+    CHECK_FALSE(animationOf(f.clip(f.video), param::kY)->find(25));
+
+    // Clearing the position clears both and keeps what is seen at that frame.
+    REQUIRE(edit::clearAnimation(f.tl, f.video, param::kX, 50));
+    CHECK_FALSE(animationOf(f.clip(f.video), param::kX));
+    CHECK_FALSE(animationOf(f.clip(f.video), param::kY));
+    CHECK(f.clip(f.video).transform.x == 300.0);
+    CHECK(f.clip(f.video).transform.y == -60.0);
+
+    // Other values stay independent.
+    REQUIRE(edit::setKeyframe(f.tl, f.video, param::kRotation, {0, 10.0, Interpolation::Linear}));
+    CHECK_FALSE(animationOf(f.clip(f.video), param::kX));
+}
+
+TEST_CASE("point-to-point move, segment curves and moving keyframes", "[keyframes]")
+{
+    Fixture f;
+    REQUIRE(edit::setValueAt(f.tl, f.video, param::kX, 0, 120.0));
+    REQUIRE(edit::createMove(f.tl, f.video, 0, Interpolation::EaseInOut));
+    CHECK(positionKeyFrames(f.clip(f.video)) == std::vector<std::int64_t>{0, 99});
+    CHECK(animationOf(f.clip(f.video), param::kX)->find(99)->value == 120.0); // starts where it is
+    CHECK_FALSE(edit::createMove(f.tl, f.video, 0, Interpolation::Linear));    // only once
+    CHECK_FALSE(edit::createMove(f.tl, f.audio, 0, Interpolation::Linear));
+
+    // The end point is moved like any keyframe.
+    Transform end = transformAt(f.clip(f.video), 99);
+    end.x = 500;
+    REQUIRE(edit::applyTransformAt(f.tl, f.video, 99, end));
+    CHECK(transformAt(f.clip(f.video), 0).x == 120.0);
+    CHECK(transformAt(f.clip(f.video), 99).x == 500.0);
+
+    // Segment curve: before the first key / after the last one, the nearest segment.
+    const Animation* x = animationOf(f.clip(f.video), param::kX);
+    CHECK(segmentStart(*x, -10) == 0);
+    CHECK(segmentStart(*x, 40) == 0);
+    CHECK(segmentStart(*x, 99) == 0);
+    REQUIRE(edit::setSegmentInterpolation(f.tl, f.video, param::kX, 40, Interpolation::Hold));
+    CHECK(animationOf(f.clip(f.video), param::kY)->find(0)->interp == Interpolation::Hold);
+    REQUIRE(edit::setAllInterpolation(f.tl, f.video, param::kX, Interpolation::Linear));
+    CHECK(animationOf(f.clip(f.video), param::kX)->find(0)->interp == Interpolation::Linear);
+    CHECK(animationOf(f.clip(f.video), param::kX)->find(99)->interp == Interpolation::Linear);
+
+    // Moving a keyframe in time moves it for every value keyed at that frame.
+    REQUIRE(edit::setKeyframe(f.tl, f.video, param::kRotation, {99, 90.0, Interpolation::Linear}));
+    REQUIRE(edit::moveKeyframes(f.tl, f.video, 99, 60));
+    CHECK(positionKeyFrames(f.clip(f.video)) == std::vector<std::int64_t>{0, 60});
+    CHECK(animationOf(f.clip(f.video), param::kRotation)->find(60));
+    CHECK(transformAt(f.clip(f.video), 60).x == 500.0);
+    CHECK_FALSE(edit::moveKeyframes(f.tl, f.video, 60, 0)); // a key is already there
+    CHECK_FALSE(edit::moveKeyframes(f.tl, f.video, 30, 40)); // nothing at 30
 }

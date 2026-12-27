@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace destiny::model {
 
@@ -9,7 +10,8 @@ double ease(Interpolation interp, double t) noexcept
 {
     t = std::clamp(t, 0.0, 1.0);
     switch (interp) {
-    case Interpolation::Linear: return t;
+    case Interpolation::Linear:
+    case Interpolation::Curve: return t;
     case Interpolation::Hold: return 0.0;
     case Interpolation::EaseIn: return t * t * t;
     case Interpolation::EaseOut: {
@@ -45,6 +47,21 @@ double Animation::valueAt(double frame) const
     const Keyframe& a = *(it - 1);
     const double span = static_cast<double>(b.frame - a.frame);
     const double t = (frame - static_cast<double>(a.frame)) / span;
+    if (a.interp == Interpolation::Curve) {
+        // Cubic Hermite with Catmull-Rom tangents (finite differences over
+        // time, so uneven key spacing gives no overshoot spikes). Without a
+        // neighbour the tangent points straight at the next/previous key.
+        const auto ia = static_cast<std::size_t>(std::distance(keys.begin(), it - 1));
+        const Keyframe* before = ia > 0 ? &keys[ia - 1] : nullptr;
+        const Keyframe* after = ia + 2 < keys.size() ? &keys[ia + 2] : nullptr;
+        const double slopeAB = (b.value - a.value) / span;
+        const double ma = before ? (b.value - before->value) / static_cast<double>(b.frame - before->frame) : slopeAB;
+        const double mb = after ? (after->value - a.value) / static_cast<double>(after->frame - a.frame) : slopeAB;
+        const double t2 = t * t;
+        const double t3 = t2 * t;
+        return (2 * t3 - 3 * t2 + 1) * a.value + (t3 - 2 * t2 + t) * span * ma + (-2 * t3 + 3 * t2) * b.value +
+               (t3 - t2) * span * mb;
+    }
     return a.value + (b.value - a.value) * ease(a.interp, t);
 }
 
@@ -112,14 +129,14 @@ const char* toString(Interpolation interp) noexcept
     case Interpolation::EaseIn: return "easeIn";
     case Interpolation::EaseOut: return "easeOut";
     case Interpolation::EaseInOut: return "easeInOut";
+    case Interpolation::Curve: return "curve";
     }
     return "linear";
 }
 
 std::optional<Interpolation> interpolationFromString(std::string_view s) noexcept
 {
-    for (Interpolation i : {Interpolation::Linear, Interpolation::Hold, Interpolation::EaseIn, Interpolation::EaseOut,
-                            Interpolation::EaseInOut}) {
+    for (Interpolation i : kAllInterpolations) {
         if (s == toString(i)) {
             return i;
         }

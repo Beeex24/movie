@@ -8,17 +8,27 @@
 namespace destiny::model {
 
 /// How the value moves from a keyframe to the next one.
-/// New curves (e.g. Bezier) are added as enum values + a case in ease().
+/// New curves are added as enum values + a case in ease() (or, for curves that
+/// look at the neighbouring keyframes like Curve, in Animation::valueAt()).
 enum class Interpolation {
     Linear,
     Hold,      ///< keeps the value until the next keyframe (jump)
     EaseIn,    ///< starts slowly (cubic)
     EaseOut,   ///< ends slowly (cubic)
     EaseInOut, ///< starts and ends slowly (cubic)
+    Curve,     ///< smooth curve through the neighbouring keyframes (Catmull-Rom, AviUtl "曲線移動")
 };
 
 /// Progress 0..1 between two keyframes mapped through the curve.
+/// Curve depends on the neighbouring keyframes and is evaluated by
+/// Animation::valueAt(); here it behaves like Linear.
 [[nodiscard]] double ease(Interpolation interp, double t) noexcept;
+
+/// Every interpolation, in the order shown to the user.
+inline constexpr Interpolation kAllInterpolations[] = {
+    Interpolation::Linear,  Interpolation::EaseIn, Interpolation::EaseOut,
+    Interpolation::EaseInOut, Interpolation::Curve, Interpolation::Hold,
+};
 
 struct Keyframe {
     std::int64_t frame = 0; ///< relative to the clip's first frame (moves with the clip)

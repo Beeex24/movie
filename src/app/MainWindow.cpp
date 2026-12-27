@@ -368,6 +368,7 @@ void MainWindow::createMenus()
     addAll(fileMenu, {{}, FileSave, FileSaveAs, {}, FileSettings, {}, MediaImport, FileExport, {}, FileQuit});
     addAll(menuBar()->addMenu(tr("編集(&E)")),
            {EditUndo, EditRedo, {}, EditCut, EditCopy, EditPaste, EditDelete, {}, EditSplit, {}, EditPreferences});
+    addAll(menuBar()->addMenu(tr("キーフレーム(&K)")), {KeyframeAdd, {}, KeyframePrev, KeyframeNext});
 
     auto* view = menuBar()->addMenu(tr("表示(&V)"));
     auto* panelsMenu = view->addMenu(tr("パネル"));

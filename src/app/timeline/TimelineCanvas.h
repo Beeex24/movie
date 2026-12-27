@@ -68,7 +68,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    enum class Mode { None, PressedClip, Move, TrimStart, TrimEnd, Scrub, Box, PressedEmpty };
+    enum class Mode { None, PressedClip, Move, TrimStart, TrimEnd, Scrub, Box, PressedEmpty, PressedKey, MoveKey };
     enum class HeaderButton { None, Lock, Toggle };
 
     struct ClipHit {
@@ -80,6 +80,14 @@ private:
 
     [[nodiscard]] const model::Timeline& shown() const; ///< preview while dragging, else the document
     [[nodiscard]] std::optional<ClipHit> hitClip(const QPoint& pos) const;
+    struct KeyHit {
+        model::ClipId clip;
+        std::size_t track = 0;
+        std::int64_t frame = 0; ///< clip-relative
+    };
+    /// Keyframe diamond (drawn along a clip's bottom edge) under the cursor.
+    [[nodiscard]] std::optional<KeyHit> hitKeyframe(const QPoint& pos) const;
+    void updateKeyMove(const QPoint& pos);
     [[nodiscard]] HeaderButton hitHeaderButton(const QPoint& pos, std::size_t* track) const;
     [[nodiscard]] QRect headerButtonRect(std::size_t track, HeaderButton which) const;
     [[nodiscard]] std::int64_t snapThresholdFrames() const;
@@ -124,6 +132,8 @@ private:
     bool m_previewValid = true;
     std::optional<std::int64_t> m_snapLine;
     QRect m_box;
+    std::optional<KeyHit> m_pressKey;
+    std::int64_t m_keyTo = 0; ///< clip-relative frame the dragged keyframes go to
 
     // Drop preview.
     std::vector<model::ClipOnTrack> m_dropGhost;

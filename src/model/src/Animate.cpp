@@ -279,6 +279,41 @@ std::vector<std::int64_t> keyframeFrames(const Clip& clip)
     return {frames.begin(), frames.end()};
 }
 
+bool isPositionPath(std::string_view path) noexcept
+{
+    return path == param::kX || path == param::kY;
+}
+
+std::vector<std::int64_t> positionKeyFrames(const Clip& clip)
+{
+    std::set<std::int64_t> frames;
+    for (const char* p : {param::kX, param::kY}) {
+        if (const Animation* a = animationOf(clip, p)) {
+            for (const auto& k : a->keys) {
+                frames.insert(k.frame);
+            }
+        }
+    }
+    return {frames.begin(), frames.end()};
+}
+
+std::optional<std::int64_t> segmentStart(const Animation& anim, std::int64_t localFrame)
+{
+    if (anim.keys.empty()) {
+        return std::nullopt;
+    }
+    if (localFrame <= anim.keys.front().frame) {
+        return anim.keys.front().frame;
+    }
+    if (anim.keys.size() > 1 && localFrame >= anim.keys.back().frame) {
+        return anim.keys[anim.keys.size() - 2].frame;
+    }
+    if (anim.find(localFrame)) {
+        return localFrame;
+    }
+    return anim.previous(localFrame);
+}
+
 void shiftKeyframes(Clip& clip, std::int64_t delta)
 {
     if (delta == 0) {
@@ -296,7 +331,68 @@ void shiftKeyframes(Clip& clip, std::int64_t delta)
 
 namespace edit {
 
-EditResult setKeyframe(Timeline& tl, const ClipId& id, const std::string& path, const Keyframe& key)
+namespace {
+
+Clip* mutableClip(Timeline& tl, const ClipId& id)
+{
+    const auto loc = tl.locate(id);
+    return loc ? &tl.tracks[loc->track].clips[loc->index] : nullptr;
+}
+
+/// Position keys of a clip as one unit: for every frame keyed on X or Y,
+/// both get a keyframe (the missing one keeps the value it had there) with
+/// the same curve (X's when both had one). Unanimated values use the plain value.
+void syncPosition(Clip& c)
+{
+    if (c.kind == ClipKind::Audio) {
+        return;
+    }
+    auto& m = c.animations;
+    auto get = [&](const char* path) -> const Animation* {
+        const auto it = m.find(path);
+        return it == m.end() || it->second.empty() ? nullptr : &it->second;
+    };
+    const Animation* ax = get(param::kX);
+    const Animation* ay = get(param::kY);
+    if (!ax && !ay) {
+        m.erase(param::kX);
+        m.erase(param::kY);
+        return;
+    }
+    std::set<std::int64_t> frames;
+    for (const Animation* a : {ax, ay}) {
+        if (a) {
+            for (const auto& k : a->keys) {
+                frames.insert(k.frame);
+            }
+        }
+    }
+    Animation nx;
+    Animation ny;
+    for (const std::int64_t f : frames) {
+        const Keyframe* kx = ax ? ax->find(f) : nullptr;
+        const Keyframe* ky = ay ? ay->find(f) : nullptr;
+        const Interpolation interp = kx ? kx->interp : ky->interp;
+        const double fd = static_cast<double>(f);
+        const double vx = kx ? kx->value : ax ? ax->valueAt(fd) : c.transform.x;
+        const double vy = ky ? ky->value : ay ? ay->valueAt(fd) : c.transform.y;
+        nx.keys.push_back({f, vx, interp});
+        ny.keys.push_back({f, vy, interp});
+    }
+    m[param::kX] = std::move(nx);
+    m[param::kY] = std::move(ny);
+}
+
+/// The paths an edit of `path` applies to (both position values for X / Y).
+std::vector<std::string> linkedPaths(const Clip& c, const std::string& path)
+{
+    if (c.kind != ClipKind::Audio && isPositionPath(path)) {
+        return {param::kX, param::kY};
+    }
+    return {path};
+}
+
+EditResult setKeyframeOne(Timeline& tl, const ClipId& id, const std::string& path, const Keyframe& key)
 {
     Clip* c = nullptr;
     Slot s;
@@ -310,7 +406,7 @@ EditResult setKeyframe(Timeline& tl, const ClipId& id, const std::string& path, 
     return EditResult::success();
 }
 
-EditResult removeKeyframe(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame)
+EditResult removeKeyframeOne(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame)
 {
     Clip* c = nullptr;
     Slot s;
@@ -331,8 +427,8 @@ EditResult removeKeyframe(Timeline& tl, const ClipId& id, const std::string& pat
     return EditResult::success();
 }
 
-EditResult setKeyframeInterpolation(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame,
-                                    Interpolation interp)
+EditResult setInterpOne(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame,
+                        Interpolation interp)
 {
     Clip* c = nullptr;
     Slot s;
@@ -350,7 +446,7 @@ EditResult setKeyframeInterpolation(Timeline& tl, const ClipId& id, const std::s
     return EditResult::success();
 }
 
-EditResult clearAnimation(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t atFrame)
+EditResult clearOne(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t atFrame)
 {
     Clip* c = nullptr;
     Slot s;
@@ -370,7 +466,7 @@ EditResult clearAnimation(Timeline& tl, const ClipId& id, const std::string& pat
     return EditResult::success();
 }
 
-EditResult setValueAt(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t localFrame, double value)
+EditResult setValueOne(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t localFrame, double value)
 {
     Clip* c = nullptr;
     Slot s;
@@ -395,6 +491,102 @@ EditResult setValueAt(Timeline& tl, const ClipId& id, const std::string& path, s
     return EditResult::success();
 }
 
+/// Runs `fn` on a copy of the timeline for every linked path, keeps the
+/// position pair in sync, and commits only when everything succeeded.
+template <typename Fn>
+EditResult forLinked(Timeline& tl, const ClipId& id, const std::string& path, Fn&& fn)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    const auto paths = linkedPaths(*c, path);
+    Timeline next = tl;
+    if (paths.size() > 1) {
+        if (Clip* m = mutableClip(next, id)) {
+            syncPosition(*m);
+        }
+    }
+    for (const auto& p : paths) {
+        if (auto r = fn(next, p); !r) {
+            return r;
+        }
+    }
+    if (paths.size() > 1) {
+        if (Clip* m = mutableClip(next, id)) {
+            syncPosition(*m);
+        }
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+} // namespace
+
+EditResult setKeyframe(Timeline& tl, const ClipId& id, const std::string& path, const Keyframe& key)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c || linkedPaths(*c, path).size() == 1) {
+        return setKeyframeOne(tl, id, path, key);
+    }
+    // Position: the key goes on the given value, the partner keeps its value
+    // there (syncPosition adds it).
+    Timeline next = tl;
+    if (auto r = setKeyframeOne(next, id, path, key); !r) {
+        return r;
+    }
+    if (Clip* m = mutableClip(next, id)) {
+        syncPosition(*m);
+        // Same curve for both halves of the position key.
+        const char* other = path == param::kX ? param::kY : param::kX;
+        if (auto it = m->animations.find(other); it != m->animations.end()) {
+            if (const Keyframe* k = it->second.find(key.frame)) {
+                Keyframe changed = *k;
+                changed.interp = key.interp;
+                it->second.set(changed);
+            }
+        }
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult removeKeyframe(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame)
+{
+    return forLinked(tl, id, path, [&](Timeline& t, const std::string& p) { return removeKeyframeOne(t, id, p, frame); });
+}
+
+EditResult setKeyframeInterpolation(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t frame,
+                                    Interpolation interp)
+{
+    return forLinked(tl, id, path,
+                     [&](Timeline& t, const std::string& p) { return setInterpOne(t, id, p, frame, interp); });
+}
+
+EditResult clearAnimation(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t atFrame)
+{
+    return forLinked(tl, id, path, [&](Timeline& t, const std::string& p) { return clearOne(t, id, p, atFrame); });
+}
+
+EditResult setValueAt(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t localFrame, double value)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c || linkedPaths(*c, path).size() == 1) {
+        return setValueOne(tl, id, path, localFrame, value);
+    }
+    // Position: keys the given value; syncPosition gives the partner a key at
+    // the same frame holding the value it has there (so it does not move).
+    Timeline next = tl;
+    if (auto r = setValueOne(next, id, path, localFrame, value); !r) {
+        return r;
+    }
+    if (Clip* m = mutableClip(next, id)) {
+        syncPosition(*m);
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
 EditResult applyTransformAt(Timeline& tl, const ClipId& id, std::int64_t localFrame, const Transform& t)
 {
     const Clip* c = tl.findClip(id);
@@ -415,6 +607,112 @@ EditResult applyTransformAt(Timeline& tl, const ClipId& id, std::int64_t localFr
             return r;
         }
     }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult setSegmentInterpolation(Timeline& tl, const ClipId& id, const std::string& path, std::int64_t localFrame,
+                                   Interpolation interp)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    const Animation* a = animationOf(*c, path);
+    const auto key = a ? segmentStart(*a, localFrame) : std::nullopt;
+    if (!key) {
+        return EditResult::failure("キーフレームがありません");
+    }
+    return setKeyframeInterpolation(tl, id, path, *key, interp);
+}
+
+EditResult setAllInterpolation(Timeline& tl, const ClipId& id, const std::string& path, Interpolation interp)
+{
+    const Clip* c = tl.findClip(id);
+    if (!c) {
+        return EditResult::failure("クリップが見つかりません");
+    }
+    const Animation* a = animationOf(*c, path);
+    if (!a) {
+        return EditResult::failure("アニメーションがありません");
+    }
+    std::vector<std::int64_t> frames;
+    for (const auto& k : a->keys) {
+        frames.push_back(k.frame);
+    }
+    Timeline next = tl;
+    for (const std::int64_t f : frames) {
+        if (auto r = setKeyframeInterpolation(next, id, path, f, interp); !r) {
+            return r;
+        }
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult moveKeyframes(Timeline& tl, const ClipId& id, std::int64_t from, std::int64_t to)
+{
+    Timeline next = tl;
+    Clip* c = nullptr;
+    if (auto r = editableClip(next, id, &c); !r) {
+        return r;
+    }
+    std::vector<Animation*> anims;
+    for (auto& [k, a] : c->animations) {
+        anims.push_back(&a);
+    }
+    for (auto& e : c->effects) {
+        for (auto& [k, a] : e.animations) {
+            anims.push_back(&a);
+        }
+    }
+    bool any = false;
+    for (Animation* a : anims) {
+        if (a->find(from)) {
+            any = true;
+            if (from != to && a->find(to)) {
+                return EditResult::failure("移動先のフレームには別のキーフレームがあります");
+            }
+        }
+    }
+    if (!any) {
+        return EditResult::failure("キーフレームがありません");
+    }
+    if (from == to) {
+        return EditResult::success();
+    }
+    for (Animation* a : anims) {
+        if (const Keyframe* k = a->find(from)) {
+            Keyframe moved = *k;
+            moved.frame = to;
+            a->remove(from);
+            a->set(moved);
+        }
+    }
+    tl = std::move(next);
+    return EditResult::success();
+}
+
+EditResult createMove(Timeline& tl, const ClipId& id, std::int64_t localFrame, Interpolation interp)
+{
+    Timeline next = tl;
+    Clip* c = nullptr;
+    if (auto r = editableClip(next, id, &c); !r) {
+        return r;
+    }
+    if (c->kind == ClipKind::Audio) {
+        return EditResult::failure("音声クリップには配置の設定がありません");
+    }
+    if (animationOf(*c, param::kX) || animationOf(*c, param::kY)) {
+        return EditResult::failure("位置にはすでにキーフレームがあります");
+    }
+    const std::int64_t last = c->duration - 1;
+    if (last < 1) {
+        return EditResult::failure("長さが1フレームのオブジェクトには移動を設定できません");
+    }
+    const Transform t = transformAt(*c, static_cast<double>(localFrame));
+    c->animations[param::kX].keys = {{0, t.x, interp}, {last, t.x, interp}};
+    c->animations[param::kY].keys = {{0, t.y, interp}, {last, t.y, interp}};
     tl = std::move(next);
     return EditResult::success();
 }

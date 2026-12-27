@@ -21,6 +21,18 @@ struct PreviewOverlay {
     std::vector<QPolygonF> outlines; ///< one rotated box per selected object
     bool handles = false;            ///< draw scale/rotate handles on outlines[0]
     QPointF rotateHandle;            ///< canvas position of the rotate handle
+
+    /// Motion path of the selected object (After Effects-style): where its
+    /// centre is on every frame of the clip, and its position keyframes.
+    enum class PathKeyKind { Start, Middle, End };
+    struct PathKey {
+        QPointF pos;
+        PathKeyKind kind = PathKeyKind::Middle;
+        bool current = false; ///< the playhead is on this keyframe
+    };
+    QPolygonF motionPath;          ///< canvas pixels, one point per (sampled) frame
+    std::vector<QPointF> frameDots; ///< spacing shows the speed (closer = slower)
+    std::vector<PathKey> pathKeys;
 };
 
 /// Geometry shared by painting and interaction: where the canvas is drawn

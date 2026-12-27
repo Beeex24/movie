@@ -22,6 +22,36 @@ std::int64_t clipLocalFrame(const Clip& clip, std::int64_t playhead)
     return std::clamp<std::int64_t>(playhead - clip.start, 0, std::max<std::int64_t>(0, clip.duration - 1));
 }
 
+QString interpolationLabel(Interpolation interp)
+{
+    switch (interp) {
+    case Interpolation::Linear: return KeyframeButton::tr("直線移動（Linear）");
+    case Interpolation::EaseIn: return KeyframeButton::tr("加速：ゆっくり始まる（Ease In）");
+    case Interpolation::EaseOut: return KeyframeButton::tr("減速：ゆっくり止まる（Ease Out）");
+    case Interpolation::EaseInOut: return KeyframeButton::tr("加減速（Easy Ease）");
+    case Interpolation::Curve: return KeyframeButton::tr("曲線移動：点をなめらかに通る");
+    case Interpolation::Hold: return KeyframeButton::tr("瞬間移動：次の点まで止まる（Hold）");
+    }
+    return {};
+}
+
+std::optional<std::int64_t> adjacentKeyframe(const Clip& clip, std::int64_t playhead, bool forward)
+{
+    std::optional<std::int64_t> best;
+    for (const std::int64_t f : keyframeFrames(clip)) {
+        if (f < 0 || f >= clip.duration) {
+            continue; // kept outside a trimmed clip
+        }
+        const std::int64_t at = clip.start + f;
+        if (forward && at > playhead && (!best || at < *best)) {
+            best = at;
+        } else if (!forward && at < playhead && (!best || at > *best)) {
+            best = at;
+        }
+    }
+    return best;
+}
+
 KeyframeButton::KeyframeButton(AppSession& session, QWidget* parent) : QToolButton(parent), m_session(session)
 {
     setFixedSize(20, 20);
@@ -58,10 +88,15 @@ void KeyframeButton::refresh()
     const auto loc = c ? m_session.timeline().locate(c->id) : std::nullopt;
     setEnabled(c != nullptr && loc && !m_session.timeline().tracks[loc->track].locked);
     m_state = s;
+    const QString what = isPositionPath(m_path) ? tr("位置（X・Y）") : tr("この値");
     switch (s) {
-    case State::Off: setToolTip(tr("キーフレームを追加して、この値を時間で変化させます")); break;
-    case State::Animated: setToolTip(tr("この位置にキーフレームを追加（右クリックで補間・移動・解除）")); break;
-    case State::OnKey: setToolTip(tr("この位置のキーフレームを削除（右クリックで補間・移動・解除）")); break;
+    case State::Off: setToolTip(tr("%1にキーフレームを追加して、時間で変化させます").arg(what)); break;
+    case State::Animated:
+        setToolTip(tr("再生ヘッドの位置に%1のキーフレームを追加（右クリックで移動方法・前後のキー・解除）").arg(what));
+        break;
+    case State::OnKey:
+        setToolTip(tr("再生ヘッドの位置の%1のキーフレームを削除（右クリックで移動方法・前後のキー・解除）").arg(what));
+        break;
     }
     update();
 }
@@ -102,26 +137,36 @@ void KeyframeButton::populateMenu(QMenu& menu)
     const std::string path = m_path;
     const std::int64_t local = clipLocalFrame(*c, m_session.timelineController().playhead());
     const Animation* a = animationOf(*c, path);
-    const Keyframe* here = a ? a->find(local) : nullptr;
 
-    QMenu* curves = menu.addMenu(tr("補間（次のキーフレームまで）"));
-    curves->setEnabled(here != nullptr);
+    // Curve of the segment the playhead is in (AviUtl: 移動方法 of the section),
+    // so the playhead does not have to sit exactly on a keyframe.
+    const auto segment = a ? segmentStart(*a, local) : std::nullopt;
+    const Keyframe* segKey = segment ? a->find(*segment) : nullptr;
+    QMenu* curves = menu.addMenu(tr("移動方法（この区間）"));
+    curves->setEnabled(segKey != nullptr);
     auto* group = new QActionGroup(curves);
-    const std::pair<Interpolation, QString> names[] = {
-        {Interpolation::Linear, tr("直線（Linear）")},       {Interpolation::Hold, tr("停止（Hold）")},
-        {Interpolation::EaseIn, tr("イーズイン（Ease In）")}, {Interpolation::EaseOut, tr("イーズアウト（Ease Out）")},
-        {Interpolation::EaseInOut, tr("イーズインアウト（Ease In Out）")},
-    };
-    for (const auto& [interp, name] : names) {
-        QAction* act = curves->addAction(name);
+    for (const Interpolation interp : kAllInterpolations) {
+        QAction* act = curves->addAction(interpolationLabel(interp));
         act->setObjectName(QStringLiteral("interp.") + QString::fromLatin1(toString(interp)));
         act->setCheckable(true);
-        act->setChecked(here && here->interp == interp);
+        act->setChecked(segKey && segKey->interp == interp);
         group->addAction(act);
         const Interpolation chosen = interp;
         connect(act, &QAction::triggered, this, [this, id, path, local, chosen] {
-            m_session.editTimeline(tr("補間の変更"), [&](Timeline& tl) {
-                return edit::setKeyframeInterpolation(tl, id, path, local, chosen);
+            m_session.editTimeline(tr("移動方法の変更"), [&](Timeline& tl) {
+                return edit::setSegmentInterpolation(tl, id, path, local, chosen);
+            });
+        });
+    }
+    QMenu* all = menu.addMenu(tr("移動方法（すべての区間）"));
+    all->setEnabled(a != nullptr && a->keys.size() > 1);
+    for (const Interpolation interp : kAllInterpolations) {
+        QAction* act = all->addAction(interpolationLabel(interp));
+        act->setObjectName(QStringLiteral("interpAll.") + QString::fromLatin1(toString(interp)));
+        const Interpolation chosen = interp;
+        connect(act, &QAction::triggered, this, [this, id, path, chosen] {
+            m_session.editTimeline(tr("移動方法の変更"), [&](Timeline& tl) {
+                return edit::setAllInterpolation(tl, id, path, chosen);
             });
         });
     }

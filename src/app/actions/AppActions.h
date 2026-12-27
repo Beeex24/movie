@@ -37,6 +37,10 @@ inline const QString PlaybackStop = QStringLiteral("playback.stop");
 inline const QString PlaybackPrevFrame = QStringLiteral("playback.prevFrame");
 inline const QString PlaybackNextFrame = QStringLiteral("playback.nextFrame");
 
+inline const QString KeyframeAdd = QStringLiteral("keyframe.addPosition");
+inline const QString KeyframePrev = QStringLiteral("keyframe.prev");
+inline const QString KeyframeNext = QStringLiteral("keyframe.next");
+
 inline const QString ViewResetLayout = QStringLiteral("view.resetLayout");
 inline const QString HelpAbout = QStringLiteral("help.about");
 inline const QString HelpLicenses = QStringLiteral("help.licenses");

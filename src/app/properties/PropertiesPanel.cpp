@@ -284,8 +284,103 @@ void PropertiesPanel::buildTransform(QWidget* host)
         m_keys[path] = k;
         return k;
     };
-    form->addRow(tr("X"), withKey(m_x, key(param::kX)));
-    form->addRow(tr("Y"), withKey(m_y, key(param::kY)));
+    // Position: X and Y side by side with ONE keyframe button (they are keyed
+    // together, like After Effects' Position).
+    {
+        auto* pos = new QWidget(m_transform);
+        auto* l = new QHBoxLayout(pos);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->setSpacing(4);
+        auto* xLabel = new QLabel(QStringLiteral("X"), pos);
+        auto* yLabel = new QLabel(QStringLiteral("Y"), pos);
+        xLabel->setProperty("role", QStringLiteral("muted"));
+        yLabel->setProperty("role", QStringLiteral("muted"));
+        m_x->setParent(pos);
+        m_y->setParent(pos);
+        l->addWidget(xLabel);
+        l->addWidget(m_x, 1);
+        l->addSpacing(4);
+        l->addWidget(yLabel);
+        l->addWidget(m_y, 1);
+        l->addWidget(key(param::kX));
+        form->addRow(tr("位置"), pos);
+    }
+
+    // Point-to-point motion (AviUtl: 始点/終点 and 移動方法; AE: motion path).
+    m_createMove = named(new QPushButton(tr("移動を作成"), m_transform), "prop.createMove");
+    m_createMove->setToolTip(tr("今の位置を始点と終点にして、再生ヘッドを終点へ移します。\n"
+                                "あとはプレビューでオブジェクトをドラッグすると、移動先が決まります"));
+    m_interp = named(new QComboBox(m_transform), "prop.interp");
+    for (const Interpolation interp : kAllInterpolations) {
+        m_interp->addItem(interpolationLabel(interp), static_cast<int>(interp));
+    }
+    m_interp->setToolTip(tr("再生ヘッドがある区間（キーフレームから次のキーフレームまで）の動き方"));
+    m_keyPrev = named(new QToolButton(m_transform), "prop.keyPrev");
+    m_keyNext = named(new QToolButton(m_transform), "prop.keyNext");
+    m_keyPrev->setText(QStringLiteral("◀"));
+    m_keyNext->setText(QStringLiteral("▶"));
+    m_keyPrev->setToolTip(tr("前のキーフレームへ (J)"));
+    m_keyNext->setToolTip(tr("次のキーフレームへ (K)"));
+    m_keyPrev->setAutoRaise(true);
+    m_keyNext->setAutoRaise(true);
+    {
+        auto* motion = new QWidget(m_transform);
+        auto* l = new QHBoxLayout(motion);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->setSpacing(4);
+        l->addWidget(m_interp, 1);
+        l->addWidget(m_createMove);
+        l->addWidget(m_keyPrev);
+        l->addWidget(m_keyNext);
+        form->addRow(tr("移動方法"), motion);
+    }
+    m_motionHint = new QLabel(m_transform);
+    m_motionHint->setProperty("role", QStringLiteral("muted"));
+    m_motionHint->setWordWrap(true);
+    form->addRow(QString(), m_motionHint);
+
+    connect(m_createMove, &QPushButton::clicked, this, [this] {
+        const Clip* c = clip();
+        if (!c) {
+            return;
+        }
+        const Uuid id = c->id;
+        const std::int64_t local = localFrame();
+        const std::int64_t endFrame = c->start + c->duration - 1;
+        const auto interp = static_cast<Interpolation>(m_interp->currentData().toInt());
+        const auto r = m_session.editTimeline(
+            tr("移動の作成"), [&](Timeline& tl) { return edit::createMove(tl, id, local, interp); });
+        if (r.ok) {
+            // The end point is edited next: dragging the object now sets where it goes.
+            m_session.timelineController().setPlayhead(endFrame);
+            emit m_session.statusMessage(
+                tr("終点に移動しました。プレビューでオブジェクトをドラッグして、移動先を決めてください"), 6000);
+        }
+        reload();
+    });
+    connect(m_interp, &QComboBox::activated, this, [this](int index) {
+        const Clip* c = clip();
+        if (!c || !animationOf(*c, param::kX)) {
+            return;
+        }
+        const Uuid id = c->id;
+        const std::int64_t local = localFrame();
+        const auto interp = static_cast<Interpolation>(m_interp->itemData(index).toInt());
+        commit(tr("移動方法の変更"), "transform.interp@" + std::to_string(local),
+               [&](Timeline& tl) { return edit::setSegmentInterpolation(tl, id, param::kX, local, interp); });
+    });
+    auto jump = [this](bool forward) {
+        const Clip* c = clip();
+        if (!c) {
+            return;
+        }
+        auto& tc = m_session.timelineController();
+        if (const auto f = adjacentKeyframe(*c, tc.playhead(), forward)) {
+            tc.setPlayhead(*f);
+        }
+    };
+    connect(m_keyPrev, &QToolButton::clicked, this, [jump] { jump(false); });
+    connect(m_keyNext, &QToolButton::clicked, this, [jump] { jump(true); });
     form->addRow(tr("拡大率 横"), withKey(m_scaleX, key(param::kScaleX)));
     form->addRow(tr("拡大率 縦"), withKey(m_scaleY, key(param::kScaleY)));
     form->addRow(QString(), m_keepAspect);
@@ -368,6 +463,42 @@ void PropertiesPanel::buildTransform(QWidget* host)
             return edit::setTransform(tl, id, Transform{});
         });
     });
+}
+
+void PropertiesPanel::reloadMotion(const Clip& c)
+{
+    const Animation* pos = animationOf(c, param::kX);
+    const std::int64_t local = localFrame();
+    const auto playhead = m_session.timelineController().playhead();
+    m_createMove->setVisible(pos == nullptr);
+    m_createMove->setEnabled(c.duration > 1);
+    m_interp->setEnabled(pos != nullptr || c.duration > 1);
+    {
+        const QSignalBlocker block(m_interp);
+        if (pos) {
+            if (const auto seg = segmentStart(*pos, local)) {
+                const int index = m_interp->findData(static_cast<int>(pos->find(*seg)->interp));
+                if (index >= 0) {
+                    m_interp->setCurrentIndex(index);
+                }
+            }
+        }
+    }
+    m_keyPrev->setEnabled(adjacentKeyframe(c, playhead, false).has_value());
+    m_keyNext->setEnabled(adjacentKeyframe(c, playhead, true).has_value());
+    if (!pos) {
+        m_interp->setToolTip(tr("「移動を作成」で使う動き方"));
+        m_motionHint->setText(tr("「移動を作成」で始点と終点ができます。ドラッグで終点を決めます"));
+        return;
+    }
+    m_interp->setToolTip(tr("再生ヘッドがある区間（キーフレームから次のキーフレームまで）の動き方"));
+    const auto frames = positionKeyFrames(c);
+    const bool onKey = pos->find(local) != nullptr;
+    m_motionHint->setText(
+        onKey ? tr("位置のキーフレーム %1 個。プレビューでドラッグすると、この点が動きます").arg(static_cast<qlonglong>(frames.size()))
+              : tr("位置のキーフレーム %1 個。ここでドラッグすると中間点が増えます。"
+                   "プレビューの点（緑＝始点、赤＝終点）は直接ドラッグできます")
+                    .arg(static_cast<qlonglong>(frames.size())));
 }
 
 void PropertiesPanel::buildFade(QWidget* host)
@@ -623,6 +754,7 @@ void PropertiesPanel::reload()
             setQuietly(m_width, std::round(base->width * t.scaleX));
             setQuietly(m_height, std::round(base->height * t.scaleY));
         }
+        reloadMotion(*c);
     }
 
     // Fades (visual: opacity, audio: volume — applied from Phase 6)

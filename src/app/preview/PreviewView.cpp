@@ -36,12 +36,54 @@ void paintPreview(QPainter& p, const QSize& area, const QImage& image, const QSi
     p.setPen(c.border);
     p.drawRect(target.adjusted(-1, -1, 0, 0));
 
-    if (overlay.outlines.empty()) {
+    if (overlay.outlines.empty() && overlay.pathKeys.empty()) {
         return;
     }
     const QTransform map = canvasToWidget(area, source);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setClipRect(target.adjusted(-12, -40, 12, 12));
+
+    // Motion path under the selection frame: dashed line, a dot per frame
+    // (their spacing shows the speed), keyframes as squares —
+    // green = start, red = end (AviUtl's colours), accent = in between.
+    if (overlay.motionPath.size() > 1) {
+        const QPolygonF path = map.map(overlay.motionPath);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(0, 0, 0, 150), 3.0));
+        p.drawPolyline(path);
+        QPen dashed(c.accent, 1.4, Qt::DashLine);
+        dashed.setDashPattern({4.0, 3.0});
+        p.setPen(dashed);
+        p.drawPolyline(path);
+    }
+    if (!overlay.frameDots.empty()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 170));
+        for (const QPointF& d : overlay.frameDots) {
+            p.drawEllipse(map.map(d), 1.4, 1.4);
+        }
+    }
+    for (const auto& k : overlay.pathKeys) {
+        QColor fill = c.accent;
+        if (k.kind == PreviewOverlay::PathKeyKind::Start) {
+            fill = QColor(76, 200, 120);
+        } else if (k.kind == PreviewOverlay::PathKeyKind::End) {
+            fill = QColor(236, 84, 84);
+        }
+        const double half = k.current ? 6.0 : 4.5;
+        const QPointF at = map.map(k.pos);
+        p.setPen(QPen(QColor(0, 0, 0, 170), 1.2));
+        p.setBrush(k.current ? fill : c.base);
+        p.drawRect(QRectF(at - QPointF(half, half), QSizeF(2 * half, 2 * half)));
+        if (!k.current) {
+            p.setPen(QPen(fill, 2.0));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(QRectF(at - QPointF(half - 1, half - 1), QSizeF(2 * half - 2, 2 * half - 2)));
+        }
+    }
+    if (overlay.outlines.empty()) {
+        return;
+    }
     for (const QPolygonF& poly : overlay.outlines) {
         p.setPen(QPen(QColor(0, 0, 0, 140), 3));
         p.drawPolygon(map.map(poly));
