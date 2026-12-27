@@ -11,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+class QMenu;
 class QMouseEvent;
 
 namespace destiny::ui {
@@ -53,7 +54,7 @@ public:
                               std::int64_t* keyFrame = nullptr) const;
     /// Builds the right-click menu of a motion path keyframe (also used by tests).
     /// Returns false when there is no keyframe point under `widgetPos`.
-    bool populatePathKeyMenu(class QMenu& menu, const QPointF& widgetPos);
+    bool populatePathKeyMenu(QMenu& menu, const QPointF& widgetPos);
 
     /// Rotated box of a layer in canvas pixels (top-left, top-right, bottom-right, bottom-left).
     [[nodiscard]] static QPolygonF outline(const LayerBox& box);
