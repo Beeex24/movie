@@ -10,8 +10,15 @@
 
 #include "destiny/model/TimelineEdit.h"
 
+#include "keyframes/KeyframeButton.h"
+
+#include <QActionGroup>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QWidget>
+
+#include <algorithm>
 
 #include <cmath>
 
@@ -43,6 +50,8 @@ PreviewInteraction::PreviewInteraction(AppSession& session, PreviewPresenter& pr
     view.widget()->setMouseTracking(true);
     connect(&presenter, &PreviewPresenter::frameShown, this, &PreviewInteraction::updateOverlay);
     connect(&session.timelineController(), &TimelineController::selectionChanged, this,
+            &PreviewInteraction::updateOverlay);
+    connect(&session.timelineController(), &TimelineController::playheadChanged, this,
             &PreviewInteraction::updateOverlay);
 }
 
@@ -83,9 +92,66 @@ QPointF PreviewInteraction::toCanvas(const QPointF& widgetPos) const
     return canvasToWidget(m_view.widget()->size(), m_view.canvasSize()).inverted().map(widgetPos);
 }
 
+void PreviewInteraction::buildMotionPath(const LayerBox& box, PreviewOverlay& out)
+{
+    m_pathPoints.clear();
+    const model::Clip* clip = m_session.timeline().findClip(box.clip);
+    if (!clip || clip->kind == model::ClipKind::Audio || !model::animationOf(*clip, model::param::kX) ||
+        clip->duration < 1) {
+        return;
+    }
+    const QSize canvas = m_presenter.canvasSize();
+    const double scale = m_presenter.canvasScale();
+    auto centreOf = [&](const model::Transform& t) {
+        return QPointF(canvas.width() / 2.0 + t.x * scale, canvas.height() / 2.0 + t.y * scale);
+    };
+    // Effects may offset the picture: align the path with what is shown.
+    const std::int64_t shownLocal = std::clamp<std::int64_t>(static_cast<std::int64_t>(m_presenter.currentFrame()) -
+                                                                 clip->start,
+                                                             0, clip->duration - 1);
+    const QPointF offset =
+        QPointF(box.centerX, box.centerY) - centreOf(model::transformAt(*clip, static_cast<double>(shownLocal)));
+    auto at = [&](double local) { return centreOf(model::transformAt(*clip, local)) + offset; };
+
+    const std::int64_t last = clip->duration - 1;
+    const std::int64_t step = std::max<std::int64_t>(1, clip->duration / 1500);
+    for (std::int64_t f = 0; f <= last; f += step) {
+        out.motionPath << at(static_cast<double>(f));
+    }
+    if (last % step != 0) {
+        out.motionPath << at(static_cast<double>(last));
+    }
+    if (step == 1 && clip->duration <= 600) {
+        out.frameDots.assign(out.motionPath.begin(), out.motionPath.end());
+    }
+    const auto keys = model::positionKeyFrames(*clip);
+    std::vector<std::int64_t> inside;
+    for (const std::int64_t f : keys) {
+        if (f >= 0 && f <= last) {
+            inside.push_back(f);
+        }
+    }
+    const std::int64_t playheadLocal = m_session.timelineController().playhead() - clip->start;
+    for (std::size_t i = 0; i < inside.size(); ++i) {
+        PreviewOverlay::PathKey k;
+        k.pos = at(static_cast<double>(inside[i]));
+        k.kind = i == 0 ? PreviewOverlay::PathKeyKind::Start
+                 : i + 1 == inside.size() ? PreviewOverlay::PathKeyKind::End
+                                          : PreviewOverlay::PathKeyKind::Middle;
+        if (inside.size() == 1) {
+            k.kind = PreviewOverlay::PathKeyKind::Middle;
+        }
+        k.current = inside[i] == playheadLocal;
+        out.pathKeys.push_back(k);
+        m_pathPoints.push_back({inside[i], k.pos});
+    }
+    m_pathClip = clip->id;
+}
+
 void PreviewInteraction::updateOverlay()
 {
     PreviewOverlay overlay;
+    m_pathPoints.clear();
     const auto& tc = m_session.timelineController();
     for (const LayerBox& b : m_presenter.currentBoxes()) {
         if (tc.isSelected(b.clip)) {
@@ -100,14 +166,51 @@ void PreviewInteraction::updateOverlay()
         overlay.handles = true;
         const double up = kRotateDistance / widgetPixelsPerCanvasPixel();
         overlay.rotateHandle = QPointF(b->centerX, b->centerY) + rotated(QPointF(0, -b->height / 2.0 - up), b->rotation);
+        if (tc.selection().size() <= 2) { // one object (a video may come with its linked audio)
+            buildMotionPath(*b, overlay);
+        }
     }
     m_view.setOverlay(overlay);
 }
 
-PreviewInteraction::Hit PreviewInteraction::hitTest(const QPointF& widgetPos, std::optional<Uuid>* clip) const
+PreviewInteraction::Hit PreviewInteraction::hitTest(const QPointF& widgetPos, std::optional<Uuid>* clip,
+                                                    std::int64_t* keyFrame) const
 {
     const QPointF p = toCanvas(widgetPos);
     const double tol = kHandleRadius / widgetPixelsPerCanvasPixel();
+    // Motion path keyframes first: they are small and often lie on the object.
+    // Overlapping points (a move that has just been created): the one nearest
+    // in time to the playhead.
+    if (!m_pathPoints.empty()) {
+        const std::int64_t playheadLocal = [&] {
+            const model::Clip* c = m_session.timeline().findClip(m_pathClip);
+            return c ? m_session.timelineController().playhead() - c->start : 0;
+        }();
+        const PathPoint* best = nullptr;
+        double bestDist = 0;
+        for (const auto& pt : m_pathPoints) {
+            const double d = length(p - pt.pos);
+            if (d > tol) {
+                continue;
+            }
+            const bool closer = !best || d < bestDist - 1e-6 ||
+                                (std::abs(d - bestDist) <= 1e-6 &&
+                                 std::llabs(pt.frame - playheadLocal) < std::llabs(best->frame - playheadLocal));
+            if (closer) {
+                best = &pt;
+                bestDist = d;
+            }
+        }
+        if (best) {
+            if (clip) {
+                *clip = m_pathClip;
+            }
+            if (keyFrame) {
+                *keyFrame = best->frame;
+            }
+            return Hit::PathKey;
+        }
+    }
     if (const LayerBox* b = selectedBox()) {
         const QPolygonF poly = outline(*b);
         const double up = kRotateDistance / widgetPixelsPerCanvasPixel();
@@ -143,7 +246,8 @@ PreviewInteraction::Hit PreviewInteraction::hitTest(const QPointF& widgetPos, st
 bool PreviewInteraction::press(const QPointF& widgetPos, Qt::KeyboardModifiers mods)
 {
     std::optional<Uuid> clip;
-    const Hit hit = hitTest(widgetPos, &clip);
+    std::int64_t keyFrame = 0;
+    const Hit hit = hitTest(widgetPos, &clip, &keyFrame);
     auto& tc = m_session.timelineController();
     if (hit == Hit::None) {
         if (!mods.testFlag(Qt::ControlModifier)) {
@@ -180,6 +284,9 @@ bool PreviewInteraction::press(const QPointF& widgetPos, Qt::KeyboardModifiers m
     const model::Clip& grabbed = track.clips[loc->index];
     m_localFrame = std::clamp<std::int64_t>(m_session.timelineController().playhead() - grabbed.start, 0,
                                             std::max<std::int64_t>(0, grabbed.duration - 1));
+    if (hit == Hit::PathKey) {
+        m_localFrame = keyFrame; // the gesture edits that keyframe, wherever the playhead is
+    }
     m_start = model::transformAt(grabbed, static_cast<double>(m_localFrame));
     m_pressCanvas = toCanvas(widgetPos);
     m_center = QPointF(box->centerX, box->centerY);
@@ -202,6 +309,7 @@ void PreviewInteraction::move(const QPointF& widgetPos, Qt::KeyboardModifiers mo
     const bool shift = mods.testFlag(Qt::ShiftModifier);
 
     switch (m_gesture) {
+    case Hit::PathKey:
     case Hit::Body: {
         QPointF d = (p - m_pressCanvas) * toProject;
         if (shift) {
@@ -253,7 +361,8 @@ void PreviewInteraction::move(const QPointF& widgetPos, Qt::KeyboardModifiers mo
 
 void PreviewInteraction::apply(const model::Transform& t)
 {
-    const QString label = m_gesture == Hit::Body     ? tr("オブジェクトの移動")
+    const QString label = m_gesture == Hit::PathKey  ? tr("キーフレームの位置の変更")
+                          : m_gesture == Hit::Body   ? tr("オブジェクトの移動")
                           : m_gesture == Hit::Corner ? tr("オブジェクトの拡大縮小")
                                                      : tr("オブジェクトの回転");
     const Uuid id = *m_clip;
@@ -265,14 +374,67 @@ void PreviewInteraction::apply(const model::Transform& t)
 
 void PreviewInteraction::release()
 {
+    // A click (no drag) on a path keyframe jumps there, like the keyframe
+    // navigator: the object can then be edited at that point.
+    if (m_gesture == Hit::PathKey && !m_changed && m_clip) {
+        if (const model::Clip* c = m_session.timeline().findClip(*m_clip)) {
+            m_session.timelineController().setPlayhead(c->start + m_localFrame);
+        }
+    }
     m_gesture = Hit::None;
     m_clip.reset();
+}
+
+bool PreviewInteraction::populatePathKeyMenu(QMenu& menu, const QPointF& widgetPos)
+{
+    std::optional<Uuid> clipId;
+    std::int64_t frame = 0;
+    if (hitTest(widgetPos, &clipId, &frame) != Hit::PathKey || !clipId) {
+        return false;
+    }
+    const model::Clip* c = m_session.timeline().findClip(*clipId);
+    const model::Animation* a = c ? model::animationOf(*c, model::param::kX) : nullptr;
+    const model::Keyframe* key = a ? a->find(frame) : nullptr;
+    if (!key) {
+        return false;
+    }
+    const Uuid id = *clipId;
+    const std::int64_t start = c->start;
+    QMenu* curves = menu.addMenu(tr("移動方法（この点から次の点まで）"));
+    curves->setEnabled(a->next(frame).has_value());
+    auto* group = new QActionGroup(curves);
+    for (const model::Interpolation interp : model::kAllInterpolations) {
+        QAction* act = curves->addAction(interpolationLabel(interp));
+        act->setObjectName(QStringLiteral("path.interp.") + QString::fromLatin1(model::toString(interp)));
+        act->setCheckable(true);
+        act->setChecked(key->interp == interp);
+        group->addAction(act);
+        connect(act, &QAction::triggered, this, [this, id, frame, interp] {
+            m_session.editTimeline(tr("移動方法の変更"), [&](model::Timeline& tl) {
+                return model::edit::setKeyframeInterpolation(tl, id, model::param::kX, frame, interp);
+            });
+        });
+    }
+    QAction* go = menu.addAction(tr("この点へ再生ヘッドを移動"));
+    go->setObjectName(QStringLiteral("path.go"));
+    connect(go, &QAction::triggered, this,
+            [this, start, frame] { m_session.timelineController().setPlayhead(start + frame); });
+    menu.addSeparator();
+    QAction* remove = menu.addAction(tr("この点（位置のキーフレーム）を削除"));
+    remove->setObjectName(QStringLiteral("path.remove"));
+    connect(remove, &QAction::triggered, this, [this, id, frame] {
+        m_session.editTimeline(tr("キーフレームの削除"), [&](model::Timeline& tl) {
+            return model::edit::removeKeyframe(tl, id, model::param::kX, frame);
+        });
+    });
+    return true;
 }
 
 void PreviewInteraction::updateCursor(const QPointF& widgetPos)
 {
     QWidget* w = m_view.widget();
     switch (hitTest(widgetPos)) {
+    case Hit::PathKey: w->setCursor(Qt::PointingHandCursor); break;
     case Hit::Corner: w->setCursor(Qt::SizeFDiagCursor); break;
     case Hit::Rotate: w->setCursor(Qt::CrossCursor); break;
     case Hit::Body: w->setCursor(Qt::SizeAllCursor); break;
@@ -303,6 +465,15 @@ bool PreviewInteraction::eventFilter(QObject* watched, QEvent* event)
         auto* e = static_cast<QMouseEvent*>(event);
         if (e->button() == Qt::LeftButton) {
             release();
+            return true;
+        }
+        break;
+    }
+    case QEvent::ContextMenu: {
+        auto* e = static_cast<QContextMenuEvent*>(event);
+        QMenu menu(m_view.widget());
+        if (populatePathKeyMenu(menu, QPointF(e->pos()))) {
+            menu.exec(e->globalPos());
             return true;
         }
         break;

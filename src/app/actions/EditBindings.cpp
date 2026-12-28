@@ -6,10 +6,16 @@
 #include "media/Paths.h"
 #include "playback/PlaybackController.h"
 #include "theme/Icons.h"
+#include "keyframes/KeyframeButton.h"
 #include "timeline/TimelineController.h"
+
+#include "destiny/model/Animate.h"
 
 #include <QAction>
 #include <QCoreApplication>
+
+#include <optional>
+#include <vector>
 
 namespace destiny::ui {
 
@@ -38,6 +44,70 @@ void bindEditActions(ActionManager& actions, AppSession& session)
     on(EditSplit, [&tc] { tc.splitAtPlayhead(); });
     on(PlaybackPrevFrame, [&tc] { tc.stepFrames(-1); });
     on(PlaybackNextFrame, [&tc] { tc.stepFrames(1); });
+    // Keyframes.
+    auto jumpKey = [&session, &tc](bool forward) {
+        const auto& tl = session.timeline();
+        std::vector<model::ClipId> clips = tc.selection();
+        if (clips.empty()) { // nothing selected: every clip
+            for (const auto& t : tl.tracks) {
+                for (const auto& c : t.clips) {
+                    clips.push_back(c.id);
+                }
+            }
+        }
+        std::optional<std::int64_t> best;
+        for (const auto& id : clips) {
+            if (const model::Clip* c = tl.findClip(id)) {
+                if (const auto f = adjacentKeyframe(*c, tc.playhead(), forward)) {
+                    if (!best || (forward ? *f < *best : *f > *best)) {
+                        best = f;
+                    }
+                }
+            }
+        }
+        if (best) {
+            tc.setPlayhead(*best);
+        } else {
+            emit session.statusMessage(forward ? tr("この先にキーフレームはありません") : tr("この前にキーフレームはありません"),
+                                       2500);
+        }
+    };
+    on(KeyframePrev, [jumpKey] { jumpKey(false); });
+    on(KeyframeNext, [jumpKey] { jumpKey(true); });
+    on(KeyframeAdd, [&session, &tc] {
+        const model::Clip* target = nullptr;
+        for (const auto& id : tc.selection()) {
+            if (const model::Clip* c = session.timeline().findClip(id); c && c->kind != model::ClipKind::Audio) {
+                target = c;
+                break;
+            }
+        }
+        if (!target) {
+            emit session.statusMessage(tr("中間点を追加するオブジェクトを選択してください"), 3000);
+            return;
+        }
+        const std::int64_t playhead = tc.playhead();
+        if (playhead < target->start || playhead >= target->end()) {
+            emit session.statusMessage(tr("再生ヘッドをオブジェクトの範囲に置いてください"), 3000);
+            return;
+        }
+        const model::ClipId id = target->id;
+        const std::int64_t local = playhead - target->start;
+        if (const model::Animation* a = model::animationOf(*target, model::param::kX); a && a->find(local)) {
+            emit session.statusMessage(tr("この位置にはすでに位置のキーフレームがあります"), 3000);
+            return;
+        }
+        const double x = model::valueAt(*target, model::param::kX, static_cast<double>(local));
+        session.editTimeline(tr("中間点の追加"), [&](model::Timeline& tl) {
+            const model::Clip* cur = tl.findClip(id);
+            if (cur && model::animationOf(*cur, model::param::kX)) {
+                return model::edit::setValueAt(tl, id, model::param::kX, local, x);
+            }
+            return model::edit::setKeyframe(tl, id, model::param::kX,
+                                            model::Keyframe{local, x, model::Interpolation::Linear});
+        });
+    });
+
     PlaybackController& pb = session.playback();
     on(PlaybackPlayPause, [&pb] { pb.togglePlay(); });
     on(PlaybackStop, [&pb] { pb.stop(); });

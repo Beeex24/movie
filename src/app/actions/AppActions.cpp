@@ -57,6 +57,14 @@ void registerAppActions(ActionManager& m)
     m.add({PlaybackPrevFrame, tr("前のフレーム"), {K(QStringLiteral("Left"))}, IconId::StepBack, {}, {}});
     m.add({PlaybackNextFrame, tr("次のフレーム"), {K(QStringLiteral("Right"))}, IconId::StepForward, {}, {}});
 
+    // --- Keyframes (AviUtl: P adds a 中間点; After Effects: J / K) ----------
+    m.add({KeyframeAdd, tr("中間点を追加（位置のキーフレーム）"), {K(QStringLiteral("P"))}, std::nullopt,
+           tr("選択中のオブジェクトの、再生ヘッドの位置に位置のキーフレームを追加します"), {}});
+    m.add({KeyframePrev, tr("前のキーフレームへ"), {K(QStringLiteral("J"))}, std::nullopt,
+           tr("選択中のオブジェクトの前のキーフレームへ再生ヘッドを移します"), {}});
+    m.add({KeyframeNext, tr("次のキーフレームへ"), {K(QStringLiteral("K"))}, std::nullopt,
+           tr("選択中のオブジェクトの次のキーフレームへ再生ヘッドを移します"), {}});
+
     // --- View / Help --------------------------------------------------------
     m.add({ViewResetLayout, tr("レイアウトを初期状態に戻す"), {}, std::nullopt, {}, {}});
     m.add({HelpAbout, tr("バージョン情報(&A)"), {}, IconId::Info, {}, {}});

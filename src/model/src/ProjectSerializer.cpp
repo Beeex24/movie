@@ -518,6 +518,10 @@ void migrate_3_to_4(json& /*doc*/) {}
 /// missing = none). Nothing to convert.
 void migrate_4_to_5(json& /*doc*/) {}
 
+/// v5 -> v6 (0.11.0): keyframes gained the "curve" interpolation. Nothing to
+/// convert; the version number makes older apps refuse files they cannot read.
+void migrate_5_to_6(json& /*doc*/) {}
+
 /// Upgrades older documents in place to kProjectFormatVersion. Each step
 /// converts version N to N+1.
 void migrate(json& doc)
@@ -529,6 +533,7 @@ void migrate(json& doc)
         case 2: migrate_2_to_3(doc); break;
         case 3: migrate_3_to_4(doc); break;
         case 4: migrate_4_to_5(doc); break;
+        case 5: migrate_5_to_6(doc); break;
         default: fail("このバージョンのプロジェクトファイルは読み込めません（formatVersion " + std::to_string(version) + "）");
         }
         ++version;

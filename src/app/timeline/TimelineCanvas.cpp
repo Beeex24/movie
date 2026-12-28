@@ -238,6 +238,37 @@ std::optional<TimelineCanvas::ClipHit> TimelineCanvas::hitClip(const QPoint& pos
     return std::nullopt;
 }
 
+std::optional<TimelineCanvas::KeyHit> TimelineCanvas::hitKeyframe(const QPoint& pos) const
+{
+    if (pos.x() < TimelineGeometry::kHeaderWidth) {
+        return std::nullopt;
+    }
+    const Timeline& tl = m_session.timeline();
+    const auto ti = m_geom.trackAt(tl, pos.y());
+    if (!ti) {
+        return std::nullopt;
+    }
+    std::optional<KeyHit> best;
+    double bestDx = 0;
+    for (const auto& c : tl.tracks[*ti].clips) {
+        const QRect r = clipRect(*ti, c);
+        if (std::abs(pos.y() - (r.bottom() - 6)) > 6 || pos.x() < r.left() - 6 || pos.x() > r.right() + 6) {
+            continue;
+        }
+        for (const std::int64_t f : keyframeFrames(c)) {
+            if (f < 0 || f >= c.duration) {
+                continue;
+            }
+            const double dx = std::abs(m_geom.frameToX(c.start + f) - pos.x());
+            if (dx <= 5.0 && (!best || dx < bestDx)) {
+                best = KeyHit{c.id, *ti, f};
+                bestDx = dx;
+            }
+        }
+    }
+    return best;
+}
+
 QRect TimelineCanvas::headerButtonRect(std::size_t track, HeaderButton which) const
 {
     const Timeline& tl = m_session.timeline();
@@ -331,6 +362,17 @@ void TimelineCanvas::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // Keyframe diamonds: click to jump there, drag to move them in time.
+    if (const auto key = hitKeyframe(pos)) {
+        if (!m_controller.isSelected(key->clip)) {
+            m_controller.select({key->clip});
+        }
+        m_pressKey = key;
+        m_keyTo = key->frame;
+        m_mode = Mode::PressedKey;
+        return;
+    }
+
     if (const auto hit = hitClip(pos)) {
         m_pressClip = hit;
         if (!m_controller.isSelected(hit->id) || ctrl || shift) {
@@ -385,7 +427,33 @@ void TimelineCanvas::mouseMoveEvent(QMouseEvent* event)
         }
         return;
     case Mode::Box: updateBox(pos); return;
+    case Mode::PressedKey:
+        if (farEnough && m_pressKey && !m_session.timeline().tracks[m_pressKey->track].locked) {
+            m_mode = Mode::MoveKey;
+            setCursor(Qt::SizeHorCursor);
+            updateKeyMove(pos);
+        }
+        return;
+    case Mode::MoveKey: updateKeyMove(pos); return;
     }
+}
+
+void TimelineCanvas::updateKeyMove(const QPoint& pos)
+{
+    const Clip* clip = m_pressKey ? m_session.timeline().findClip(m_pressKey->clip) : nullptr;
+    if (!clip) {
+        cancelGesture();
+        return;
+    }
+    // The diamond is drawn at the start of its frame.
+    std::int64_t frame = m_geom.xToFrameBoundary(pos.x()) - clip->start;
+    frame = std::clamp<std::int64_t>(frame, 0, std::max<std::int64_t>(0, clip->duration - 1));
+    m_keyTo = frame;
+    Timeline preview = m_session.timeline();
+    m_previewValid = edit::moveKeyframes(preview, m_pressKey->clip, m_pressKey->frame, frame).ok;
+    m_preview = std::move(preview);
+    emit m_session.statusMessage(tr("キーフレームを %1 フレーム目へ").arg(clip->start + frame), 1500);
+    update();
 }
 
 void TimelineCanvas::mouseReleaseEvent(QMouseEvent* event)
@@ -492,6 +560,8 @@ void TimelineCanvas::finishGesture(const QPoint& pos, Qt::KeyboardModifiers mods
     const auto delta = m_moveDelta;
     const int trackDelta = m_moveTrackDelta;
     const auto trimFrame = m_trimFrame;
+    const auto pressKey = m_pressKey;
+    const auto keyTo = m_keyTo;
     cancelGesture();
 
     switch (mode) {
@@ -536,6 +606,26 @@ void TimelineCanvas::finishGesture(const QPoint& pos, Qt::KeyboardModifiers mods
                                       : TimelineController::SelectMode::Replace);
         break;
     }
+    case Mode::PressedKey:
+        if (pressKey) {
+            if (const Clip* c = m_session.timeline().findClip(pressKey->clip)) {
+                m_controller.setPlayhead(c->start + pressKey->frame);
+            }
+        }
+        break;
+    case Mode::MoveKey:
+        if (pressKey && keyTo != pressKey->frame) {
+            const ClipId id = pressKey->clip;
+            const std::int64_t from = pressKey->frame;
+            const auto r = m_session.editTimeline(
+                tr("キーフレームの移動"), [&](Timeline& tl) { return edit::moveKeyframes(tl, id, from, keyTo); });
+            if (r.ok) {
+                if (const Clip* c = m_session.timeline().findClip(id)) {
+                    m_controller.setPlayhead(c->start + keyTo);
+                }
+            }
+        }
+        break;
     case Mode::Scrub:
     case Mode::None: break;
     }
@@ -550,6 +640,7 @@ void TimelineCanvas::cancelGesture()
     m_previewValid = true;
     m_snapLine.reset();
     m_box = QRect();
+    m_pressKey.reset();
     m_moveDelta = 0;
     m_moveTrackDelta = 0;
     unsetCursor();
@@ -563,6 +654,12 @@ void TimelineCanvas::updateHoverCursor(const QPoint& pos)
         setCursor(Qt::PointingHandCursor);
         return;
     }
+    if (const auto key = hitKeyframe(pos)) {
+        setCursor(m_session.timeline().tracks[key->track].locked ? Qt::PointingHandCursor : Qt::SizeHorCursor);
+        setToolTip(tr("キーフレーム（クリックで移動、ドラッグで時間を変更）"));
+        return;
+    }
+    setToolTip(QString());
     if (const auto hit = hitClip(pos)) {
         const bool locked = m_session.timeline().tracks[hit->track].locked;
         if (locked) {

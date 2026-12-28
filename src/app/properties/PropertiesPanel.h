@@ -18,6 +18,7 @@ class QFontComboBox;
 class QGroupBox;
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QSpinBox;
 class QStackedWidget;
 class QTimer;
@@ -48,6 +49,7 @@ public:
 private:
     void buildTiming(QWidget* host);
     void buildTransform(QWidget* host);
+    void reloadMotion(const model::Clip& clip);
     void buildFade(QWidget* host);
     void buildAudio(QWidget* host);
     void buildText(QWidget* host);
@@ -92,6 +94,12 @@ private:
     QLabel* m_heightLabel = nullptr;
     QDoubleSpinBox* m_rotation = nullptr;
     QDoubleSpinBox* m_opacity = nullptr;
+    // Point-to-point motion (位置のアニメーション).
+    QComboBox* m_interp = nullptr;      ///< curve of the position segment at the playhead
+    QPushButton* m_createMove = nullptr; ///< start/end points in one click
+    QToolButton* m_keyPrev = nullptr;
+    QToolButton* m_keyNext = nullptr;
+    QLabel* m_motionHint = nullptr;
     /// Keyframe buttons by animatable path (placement and volume).
     std::map<std::string, KeyframeButton*> m_keys;
 

@@ -1,7 +1,9 @@
 #include "AppSession.h"
 #include "effects/EffectsPanel.h"
 #include "keyframes/KeyframeButton.h"
+#include "preview/PreviewInteraction.h"
 #include "preview/PreviewPresenter.h"
+#include "preview/PreviewView.h"
 #include "properties/PropertiesPanel.h"
 #include "timeline/TimelineController.h"
 
@@ -9,9 +11,11 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QMenu>
+#include <QPushButton>
 #include <QToolButton>
 
 #include <catch2/catch_test_macros.hpp>
@@ -83,6 +87,10 @@ TEST_CASE("properties panel: keyframe button, values at the playhead, curves", "
     REQUIRE(animationOf(firstClip(s), param::kX));
     CHECK(xKey->state() == KeyframeButton::State::OnKey);
     CHECK(animationOf(firstClip(s), param::kX)->find(0)->value == -100.0);
+    // The button stands for the whole position: Y is keyed at the same frame.
+    REQUIRE(animationOf(firstClip(s), param::kY));
+    CHECK(animationOf(firstClip(s), param::kY)->find(0));
+    CHECK_FALSE(panel.findChild<KeyframeButton*>(QStringLiteral("key.transform.y")));
 
     // Elsewhere: the button shows "animated", editing the value adds a key there.
     tc.setPlayhead(40); // clip frame 30
@@ -173,4 +181,77 @@ TEST_CASE("effects panel: effect parameters get keyframes", "[keyframes-ui]")
     tc.setPlayhead(10);
     CHECK(child<QDoubleSpinBox>(panel, QStringLiteral("fx.0.radius"))->value() == 30.0);
     CHECK(keyframeFrames(firstClip(s)) == std::vector<std::int64_t>{0, 20});
+}
+
+TEST_CASE("point-to-point move: create it, drag the end point, click the start point", "[keyframes-ui]")
+{
+    AppSession s;
+    PropertiesPanel panel(s);
+    panel.resize(380, 1000);
+    panel.show();
+    PreviewPresenter presenter(s);
+    presenter.setScaleDivisor(4); // canvas 480x270
+    QWidget host;
+    PreviewView* view = createPreviewView(&host);
+    view->setCanvasSize(presenter.canvasSize());
+    view->widget()->resize(496, 286); // 8px margins -> 1 widget px per canvas px
+    host.resize(496, 286);
+    host.show();
+    PreviewInteraction interaction(s, presenter, *view);
+    auto& tc = s.timelineController();
+    REQUIRE(tc.addTextClip(s.timeline().tracks[0].id, 0)); // selected
+    const std::int64_t last = firstClip(s).duration - 1;
+    REQUIRE(last > 10);
+
+    // One click: start and end points at the current position, playhead at the end.
+    tc.setPlayhead(0);
+    child<QPushButton>(panel, QStringLiteral("prop.createMove"))->click();
+    REQUIRE(positionKeyFrames(firstClip(s)) == std::vector<std::int64_t>{0, last});
+    CHECK(tc.playhead() == last);
+    REQUIRE(waitUntil([&] { return presenter.currentFrame() == last && presenter.currentBoxes().size() == 1; }));
+    QApplication::processEvents();
+    const QTransform map = canvasToWidget(view->widget()->size(), view->canvasSize());
+    const auto box = presenter.currentBoxes().front();
+    const QPointF centre = map.map(QPointF(box.centerX, box.centerY));
+
+    // Both points lie on the object; the one at the playhead (the end) is taken.
+    std::int64_t keyFrame = -1;
+    REQUIRE(interaction.hitTest(centre, nullptr, &keyFrame) == PreviewInteraction::Hit::PathKey);
+    CHECK(keyFrame == last);
+    const auto steps = s.history().size();
+    REQUIRE(interaction.press(centre, Qt::NoModifier));
+    interaction.move(centre + QPointF(25, 0), Qt::NoModifier);
+    interaction.move(centre + QPointF(50, 0), Qt::NoModifier);
+    interaction.release();
+    CHECK(s.history().size() == steps + 1);
+    CHECK(valueAt(firstClip(s), param::kX, static_cast<double>(last)) == 200.0); // 50 canvas px = 200 project px
+    CHECK(valueAt(firstClip(s), param::kX, 0) == 0.0);                           // the start stays
+    CHECK(valueAt(firstClip(s), param::kY, static_cast<double>(last)) == 0.0);
+
+    // Clicking the start point (no drag) jumps there.
+    REQUIRE(waitUntil([&] {
+        return presenter.currentBoxes().size() == 1 && presenter.currentBoxes().front().centerX == box.centerX + 50;
+    }));
+    QApplication::processEvents();
+    REQUIRE(interaction.hitTest(centre, nullptr, &keyFrame) == PreviewInteraction::Hit::PathKey);
+    CHECK(keyFrame == 0);
+    REQUIRE(interaction.press(centre, Qt::NoModifier));
+    interaction.release();
+    CHECK(tc.playhead() == 0);
+
+    // The curve of the segment is chosen in the panel, for X and Y together.
+    auto* interp = child<QComboBox>(panel, QStringLiteral("prop.interp"));
+    const int easy = interp->findData(static_cast<int>(Interpolation::EaseInOut));
+    REQUIRE(easy >= 0);
+    emit interp->activated(easy);
+    CHECK(animationOf(firstClip(s), param::kX)->find(0)->interp == Interpolation::EaseInOut);
+    CHECK(animationOf(firstClip(s), param::kY)->find(0)->interp == Interpolation::EaseInOut);
+
+    // Right click on a point: remove it.
+    QMenu menu;
+    REQUIRE(interaction.populatePathKeyMenu(menu, centre));
+    const auto remove = menu.findChildren<QAction*>(QStringLiteral("path.remove"));
+    REQUIRE(remove.size() == 1);
+    remove.front()->trigger();
+    CHECK(positionKeyFrames(firstClip(s)) == std::vector<std::int64_t>{last});
 }

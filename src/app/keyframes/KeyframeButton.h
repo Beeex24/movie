@@ -17,14 +17,24 @@ class AppSession;
 /// editing with the playhead outside the clip edits its first/last frame.
 [[nodiscard]] std::int64_t clipLocalFrame(const model::Clip& clip, std::int64_t playhead);
 
+/// User-facing name of a curve (AviUtl's 移動方法 names, AE's in brackets).
+[[nodiscard]] QString interpolationLabel(model::Interpolation interp);
+
+/// Timeline frame of the nearest keyframe (any value, inside the clip) before
+/// / after `playhead`, for the "previous / next keyframe" commands (J / K).
+[[nodiscard]] std::optional<std::int64_t> adjacentKeyframe(const model::Clip& clip, std::int64_t playhead,
+                                                           bool forward);
+
 /// The diamond next to an animatable value (AE/AviUtl-style "stopwatch").
 ///
 ///   hollow grey   : no keyframes (click: start animating, keyframe here)
 ///   hollow accent : animated, no keyframe at the playhead (click: add one)
 ///   filled accent : keyframe at the playhead (click: remove it)
 ///
-/// Right click: interpolation of the keyframe at the playhead, jump to the
-/// previous/next keyframe, remove the animation. Every action is one undo step.
+/// Right click: curve of the segment at the playhead (or of every segment),
+/// jump to the previous/next keyframe, remove the animation. Every action is
+/// one undo step. The button of X stands for the whole position (X and Y are
+/// keyed together, see model::isPositionPath).
 class KeyframeButton final : public QToolButton {
     Q_OBJECT
 
